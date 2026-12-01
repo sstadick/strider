@@ -28,24 +28,6 @@ def _winbar_for_buffer(h, name: str) -> str:
     )
 
 
-def _compose_hint(h) -> str:
-    return h.lua(
-        "(function() "
-        "  local buf = vim.fn.bufnr('strider://compose'); "
-        "  if buf <= 0 then return '' end; "
-        "  local ns = vim.api.nvim_create_namespace('strider-compose-hint'); "
-        "  local marks = vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true }); "
-        "  for _, mark in ipairs(marks) do "
-        "    local chunks = mark[4] and mark[4].virt_text or {}; "
-        "    local parts = {}; "
-        "    for _, chunk in ipairs(chunks) do table.insert(parts, chunk[1] or '') end; "
-        "    if #parts > 0 then return table.concat(parts, '') end "
-        "  end; "
-        "  return '' "
-        "end)()"
-    )
-
-
 class TmuxComposeStatusTests(unittest.TestCase):
     def setUp(self) -> None:
         self.repo_root = Path(__file__).resolve().parents[1]
@@ -149,9 +131,37 @@ class TmuxComposeStatusTests(unittest.TestCase):
                     lambda: "Strider is ready" in _winbar_for_buffer(h, "strider://compose"),
                     timeout=3.0,
                 )
-                hint = _compose_hint(h)
-                self.assertIn("<C-s> send prompt", hint)
-                self.assertIn("<C-s> steers", hint)
+                h.wait_until(lambda: "/sessions chat history" in h.capture_pane())
+                screen = h.capture_pane()
+                self.assertIn("<C-s> send prompt", screen)
+                self.assertIn("<C-s> steers", screen)
+
+    def test_compose_hint_reflows_when_the_split_or_gutter_changes(self) -> None:
+        with FixtureProject(self.project_root) as project_root:
+            with TmuxNvimHarness(self.repo_root, project_root) as h:
+                h.ex("StriderChat")
+                same_row = "<C-s> send prompt · /sessions chat history"
+                h.ex("vertical resize 55")
+                h.wait_until(lambda: same_row in h.capture_pane())
+
+                for narrow, restore in (
+                    ("vertical resize 32", "vertical resize 55"),
+                    ("setlocal number numberwidth=18", "setlocal nonumber"),
+                ):
+                    h.ex(narrow)
+                    h.wait_until(lambda: same_row not in h.capture_pane())
+                    screen = h.capture_pane()
+                    for hint in ("<C-s> send prompt", "/sessions chat history", "<C-s> steers",
+                                 "<C-v> screenshot", "gR RO"):
+                        self.assertIn(hint, screen)
+                    h.ex(restore)
+                    h.wait_until(lambda: same_row in h.capture_pane())
+
+                self.assertEqual([""], h.buffer_lines("strider://compose"))
+                h.send("x")
+                h.wait_until(lambda: "/sessions" not in h.capture_pane())
+                h.send("BSpace")
+                h.wait_until(lambda: same_row in h.capture_pane())
 
     def test_compose_winbar_shows_pending_turn_controls(self) -> None:
         with FixtureProject(self.project_root) as project_root:
@@ -175,7 +185,8 @@ class TmuxComposeStatusTests(unittest.TestCase):
                     and ":StriderStop" in _winbar_for_buffer(h, "strider://compose"),
                     timeout=3.0,
                 )
-                self.assertIn("<C-s> send steer", _compose_hint(h))
+                h.wait_until(lambda: "<C-s> send steer" in h.capture_pane())
+                self.assertNotIn("/sessions", h.capture_pane())
 
     def test_status_surface_lists_lanes_and_controls(self) -> None:
         with FixtureProject(self.project_root) as project_root:

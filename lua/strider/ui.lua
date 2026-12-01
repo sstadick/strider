@@ -2,6 +2,7 @@ local chat_activity = require("strider.ui.chat_activity")
 local chat_history = require("strider.ui.chat_history")
 local chat_card = require("strider.ui.chat_card")
 local clipboard = require("strider.clipboard")
+local compose_hint = require("strider.ui.compose_hint")
 local flow_cards = require("strider.ui.flow_cards")
 local highlights = require("strider.ui.highlights")
 local log_diff = require("strider.log.diff")
@@ -528,8 +529,6 @@ end
 -- a horizontal split below the log (right-hand column). <C-s> sends
 -- its contents via the provided dispatcher; buffer is cleared on
 -- successful send but kept alive across sends.
-local compose_ns = vim.api.nvim_create_namespace("strider-compose-hint")
-
 local function configure_compose_buffer(buf)
 	vim.b[buf].strider_chat_themed = true
 	vim.bo[buf].buftype = "nofile"
@@ -547,22 +546,7 @@ local function configure_compose_window(win)
 	vim.wo[win].winfixheight = true
 	pcall(vim.api.nvim_set_option_value, "conceallevel", 0, { scope = "local", win = win })
 	pcall(vim.api.nvim_set_option_value, "concealcursor", "", { scope = "local", win = win })
-end
-
-local function compose_hint_text()
-	local session = state.get_session("main")
-	local prefix = session and session.chat_read_only and "RO · " or ""
-	local pending_clarify = state.peek_pending_clarify()
-	if pending_clarify and pending_clarify.kind == "plan_proposal" then
-		return prefix .. "Approve/edit plan · <C-s> send · <Esc><Esc> reject"
-	end
-	if pending_clarify then
-		return prefix .. "Answer clarify · <C-s> send · <Esc><Esc> reject"
-	end
-	if state.peek_pending_request() then
-		return prefix .. "Turn in flight · type steer text · <C-s> send steer · :StriderStop cancel"
-	end
-	return prefix .. "New prompt · <C-s> send prompt · while Working <C-s> steers · <C-v> screenshot · gR RO"
+	M.refresh_compose_hint()
 end
 
 function M.ensure_compose_buffer(on_send)
@@ -584,23 +568,12 @@ function M.ensure_compose_buffer(on_send)
 	vim.b[buf].strider_compose_attached = true
 
 	local function render_hint()
-		if not vim.api.nvim_buf_is_valid(buf) then
-			return
-		end
-		vim.api.nvim_buf_clear_namespace(buf, compose_ns, 0, -1)
-		local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-		local is_empty = (#lines == 0) or (#lines == 1 and lines[1] == "")
-		if is_empty then
-			pcall(vim.api.nvim_buf_set_extmark, buf, compose_ns, 0, 0, {
-				virt_text = { { compose_hint_text(), "Comment" } },
-				virt_text_pos = "overlay",
-			})
-		end
+		compose_hint.render(buf)
 	end
 
 	session.compose_hint_renderer = render_hint
 	render_hint()
-	vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
+	vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "BufWinEnter" }, {
 		buffer = buf,
 		callback = render_hint,
 	})
@@ -754,6 +727,21 @@ function M.refresh_compose_hint()
 		render()
 	end
 end
+
+local compose_hint_group = vim.api.nvim_create_augroup("StriderComposeHintResize", { clear = true })
+vim.api.nvim_create_autocmd("WinResized", {
+	group = compose_hint_group,
+	callback = M.refresh_compose_hint,
+})
+vim.api.nvim_create_autocmd("OptionSet", {
+	group = compose_hint_group,
+	pattern = { "number", "relativenumber", "numberwidth", "signcolumn", "foldcolumn", "statuscolumn" },
+	callback = function()
+		if is_compose_buffer(vim.api.nvim_get_current_buf()) then
+			M.refresh_compose_hint()
+		end
+	end,
+})
 
 local function focus_compose_at_end(win, buf)
 	vim.api.nvim_set_current_win(win)

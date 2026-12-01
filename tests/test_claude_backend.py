@@ -123,14 +123,36 @@ assert(s.last_error:find("disconnected"))
 assert(submit("retry")); idle("main"); assert(s.last_summary == "reply from main")
 ''')
 
-    def test_background_work_and_queued_followup_settle_together(self):
+    def test_background_server_does_not_block_chat_commands_or_stop(self):
         self.editor(r'''
 vim.cmd.StriderChat()
 local s = state.get_session("main")
+assert(submit("BACKGROUND")); idle("main")
+assert(not s.adapter.busy)
+local job, thread = s.job_id, s.adapter.thread
+assert(submit("/models")); idle("main")
+assert(submit("followup")); idle("main")
+assert(submit("WAIT_AFTER_BACKGROUND"))
+wait(function() return s.adapter.last_text == "Waiting after the old background task completed" end)
+assert(s.adapter.busy and state.peek_pending_request("main"), "Old task completion must not settle the new turn")
+vim.cmd.StriderStop(); idle("main")
+assert(s.last_error == "Turn aborted")
+assert(submit("continue after stop")); idle("main")
+assert(s.job_id == job and s.adapter.thread == thread, "Keep the Claude process and conversation alive")
+assert(vim.fn.jobwait({job}, 0)[1] == -1)
+assert(s.last_summary == "reply from main")
+''')
+
+    def test_queued_followup_runs_without_waiting_for_background_server(self):
+        self.editor(r'''
+vim.fn.writefile({}, "hold-background-result")
+vim.cmd.StriderChat()
+local s = state.get_session("main")
 assert(submit("BACKGROUND"))
-wait(function() return s.adapter.result ~= nil end)
+wait(function() return s.adapter.last_text == "reply from main" end)
 assert(state.peek_pending_request("main"))
 assert(submit("followup"))
+vim.fn.delete("hold-background-result")
 idle("main")
 assert(s.last_summary == "reply from main")
 ''')

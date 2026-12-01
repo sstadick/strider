@@ -41,7 +41,6 @@ function M.new(session)
 		startup = {},
 		queue = {},
 		tools = {},
-		tasks = {},
 		generation = 0,
 		memory = {},
 		permissions = {},

@@ -87,6 +87,8 @@ python3 -m unittest tests.test_claude_backend tests.test_backend_picker
 The Claude fixture exercises streaming, images, tool permission guards,
 questions/cancellation, queued input, stop during startup, failed workers,
 session restoration, model/effort controls, compaction, independent worker
-lanes, review context/notes, and conversation transfer with Codex. It never
+lanes, review context/notes, and conversation transfer with Codex. Persistent
+background tasks must leave chat usable after the result, and late task
+notifications must not settle a subsequent turn. The fixture never
 calls a provider. The picker regression uses a real Neovim TUI and Telescope
 to verify that `/backends` and `/backend` retain focus until selection.

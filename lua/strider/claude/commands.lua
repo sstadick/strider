@@ -64,7 +64,7 @@ local function compact(c, data, done)
 	if c.busy then return done("Stop the current Claude turn before compacting") end
 	require("strider.claude.notes").pending(c)
 	c.busy, c.aborted, c.compact_done = true, false, done
-	c.api_error, c.last_text, c.result, c.tasks = nil, nil, nil, {}
+	c.api_error, c.last_text = nil, nil
 	local sent = c:write({
 		type = "user",
 		session_id = c.thread,

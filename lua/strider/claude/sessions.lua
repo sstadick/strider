@@ -95,7 +95,7 @@ function M.open(c, id, reason, done, schema)
 	if not require("strider.rpc").replace_worker(c.session, cmd) then return done("Could not restart Claude Code") end
 	c.thread, c.job_id, c.open_reason = next_id, c.session.job_id, reason
 	c.schema = schema == true
-	c.startup, c.tools, c.tasks, c.queue = {}, {}, {}, {}
+	c.startup, c.tools, c.queue = {}, {}, {}
 	c.generation = c.generation + 1
 	if c.lane ~= "main" then c.prefix = context end
 	c.memory = {}

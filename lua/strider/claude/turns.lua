@@ -69,8 +69,8 @@ function M.start(c, name, text, images, done)
 		end, c.plan)
 	end
 	c.read_only = lanes.read_only(c.session, name)
-	c.busy, c.aborted, c.api_error, c.last_text, c.result = true, false, nil, nil, nil
-	c.tools, c.tasks, c.queue, c.generation = {}, {}, {}, c.generation + 1
+	c.busy, c.aborted, c.api_error, c.last_text = true, false, nil, nil
+	c.tools, c.queue, c.generation = {}, {}, c.generation + 1
 	if lanes.instructions[name] then text = lanes.instructions[name] .. "\n\n" .. text end
 	c:request({ subtype = "set_permission_mode", mode = c.read_only and "plan" or "acceptEdits" }, function(_, err)
 		if err then

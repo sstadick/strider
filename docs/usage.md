@@ -201,6 +201,9 @@ Profiles accept `chat`, `q`, `fast`, `deep`, `search`, `patch`, and `review`;
 - Sending another message during a turn queues a follow-up. It runs after the
   current Claude result; Stop cancels the queued messages too. Questions from
   Claude open Neovim pickers or inputs.
+- Background processes such as preview servers can keep running after Claude
+  finishes its answer. Chat and slash commands become available when the turn
+  completes, without waiting for those processes to exit.
 - Q, search, patch, and review use independent workers without persistent Claude
   session files. Review requests a structured plan; subsequent stop questions
   retain the review context. A forwarded review summary is saved locally and

@@ -82,6 +82,10 @@ for line in sys.stdin:
         continue
     if "CRASH" in text:
         sys.exit(2)
+    if text == "WAIT_AFTER_BACKGROUND":
+        event(type="system", subtype="task_notification", task_id="background-1", status="completed")
+        assistant([dict(type="text", text="Waiting after the old background task completed")])
+        continue
     if "WAIT" in text:
         continue
     if "RESULT_ERROR" in text:
@@ -110,8 +114,7 @@ for line in sys.stdin:
     assistant([dict(type="text", text=reply)])
     if "BACKGROUND" in text:
         event(type="system", subtype="task_started", task_id="background-1")
-        result(reply)
-        time.sleep(0.3)
-        event(type="system", subtype="task_notification", task_id="background-1", status="completed")
-    else:
-        result(reply)
+        while Path("hold-background-result").exists():
+            time.sleep(0.01)
+        # A preview server can stay alive indefinitely after the turn's result.
+    result(reply)

@@ -89,10 +89,10 @@ function M.finish(c, packet)
 	end
 	if err and not c.aborted then message(c, {}, err) end
 	if not err and not c.aborted and #c.queue > 0 then
-		c.api_error, c.last_text, c.result = nil, nil, nil
+		c.api_error, c.last_text = nil, nil
 		return c:next_input()
 	end
-	c.busy, c.queue, c.result = false, {}, nil
+	c.busy, c.queue = false, {}
 	require("strider.claude.protocol").cancel_all(c)
 	if c.compact_done then
 		local done = c.compact_done
@@ -116,18 +116,10 @@ function M.receive(c, packet)
 	elseif packet.type == "user" then
 		M.user(c, packet)
 	elseif packet.type == "result" then
-		if next(c.tasks) and not c.aborted and not packet.is_error then
-			c.result = packet
-		else
-			M.finish(c, packet)
-		end
-	elseif packet.type == "system" and packet.task_id then
-		if packet.subtype == "task_started" then
-			c.tasks[packet.task_id] = true
-		elseif packet.subtype == "task_notification" then
-			c.tasks[packet.task_id] = nil
-			if not next(c.tasks) and c.result then M.finish(c, c.result) end
-		end
+		-- Claude owns turn completion. Background servers can outlive this
+		-- result indefinitely; their notifications must not hold chat open
+		-- or settle a later turn. Keep the worker alive to own those tasks.
+		M.finish(c, packet)
 	end
 end
 

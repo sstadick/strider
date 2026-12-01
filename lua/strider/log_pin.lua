@@ -243,6 +243,7 @@ end
 
 local function upsert_pin(win, lines, width, marker_prefix, marker_hl)
 	local buf = ensure_pin_buf(win)
+	vim.b[buf].strider_chat_themed = vim.b[vim.api.nvim_win_get_buf(win)].strider_chat_themed
 	set_pin_lines(buf, lines, marker_prefix, marker_hl)
 	local height = #lines
 	local pin_win = win_var(win, "strider_log_pin_win")
@@ -254,6 +255,7 @@ local function upsert_pin(win, lines, width, marker_prefix, marker_hl)
 	end
 	pin_windows_by_base[win] = pin_win
 	configure_pin_window(pin_win)
+	if package.loaded["strider.ui.chat_theme"] then require("strider.ui.chat_theme").apply(pin_win) end
 end
 
 function M.refresh_for_window(win)

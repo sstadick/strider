@@ -5,6 +5,7 @@ function M.show_text(title, text, diff)
 	if diff and diff ~= "" then text = (text or "") .. "\n\n" .. diff end
 	local origin = vim.api.nvim_get_current_win()
 	local buf = vim.api.nvim_create_buf(false, true)
+	vim.b[buf].strider_chat_themed = true
 	vim.bo[buf].bufhidden = "wipe"
 	vim.bo[buf].swapfile = false
 	vim.api.nvim_buf_set_name(buf, "strider://transcript/" .. buf)

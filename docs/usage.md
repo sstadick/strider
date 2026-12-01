@@ -229,7 +229,19 @@ when the review ends. No external sync is performed.
 The main chat gutter shows `›` for your question and `•` for a reply. Commentary
 stays where it streamed. Assistant Markdown stays intact for copying, including
 fenced code and lists. With `render-markdown.nvim`, Strider formats headings
-and code blocks using the editor theme in its own windows.
+and code blocks in its own windows.
+
+Main chat follows your editor colorscheme by default. Use
+`:StriderChatTheme codex` for a neutral dark palette, or press Tab after
+`:StriderChatTheme ` to pick an installed colorscheme. The change applies
+immediately to the conversation, composer, pinned prompt and transcript detail.
+`:StriderChatTheme off` restores the editor colors.
+
+To keep a chat theme across restarts, add `chat_theme = "codex"` to your existing
+`require("strider").setup({ ... })`. You can also use a scheme name such as
+`"morning"` for a light background. Strider loads the scheme from Neovim's
+runtime and package paths in an isolated process on first use, with the
+scheme's own defaults. Your code windows keep their usual colors.
 
 Thinking streams in place, then folds into a `Thought` row. Consecutive reads,
 searches and listings share an `Explored` row. Use `za` in the log to toggle

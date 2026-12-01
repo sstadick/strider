@@ -336,12 +336,14 @@ function M.ensure_log_buffer(lane)
 	local existing = vim.fn.bufnr(name)
 	if existing > 0 and vim.api.nvim_buf_get_name(existing) == name then
 		session.log_buf = existing
+		vim.b[existing].strider_chat_themed = normalize_lane(lane) == "main"
 		vim.api.nvim_buf_clear_namespace(existing, log_namespace, 0, -1)
 		vim.api.nvim_buf_set_lines(existing, 0, -1, false, {})
 		return existing
 	end
 	local buf = vim.api.nvim_create_buf(false, true)
 	vim.api.nvim_buf_set_name(buf, name)
+	vim.b[buf].strider_chat_themed = normalize_lane(lane) == "main"
 	configure_scratch_buffer(buf, "markdown")
 	-- Start highlighting on hidden logs as well as visible ones.
 	pcall(vim.treesitter.start, buf, "markdown")
@@ -529,6 +531,7 @@ end
 local compose_ns = vim.api.nvim_create_namespace("strider-compose-hint")
 
 local function configure_compose_buffer(buf)
+	vim.b[buf].strider_chat_themed = true
 	vim.bo[buf].buftype = "nofile"
 	vim.bo[buf].swapfile = false
 	vim.bo[buf].bufhidden = "hide"

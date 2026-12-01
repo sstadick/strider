@@ -12,6 +12,22 @@ end, {
 	desc = "Toggle Strider chat; with args or a range, open compose prefilled with context",
 })
 
+vim.api.nvim_create_user_command("StriderChatTheme", function(opts)
+	local name = opts.args
+	local theme = name ~= "off" and name
+	require("strider").setup({ chat_theme = theme })
+end, {
+	nargs = 1,
+	complete = function(lead)
+		local choices = vim.fn.getcompletion(lead, "color")
+		for _, name in ipairs({ "codex", "off" }) do
+			if vim.startswith(name, lead) and not vim.tbl_contains(choices, name) then table.insert(choices, name) end
+		end
+		return choices
+	end,
+	desc = "Set the main chat colorscheme or use off to follow the editor",
+})
+
 vim.api.nvim_create_user_command("StriderChatReadOnly", function(opts)
 	require("strider").chat_read_only(opts.args)
 end, {

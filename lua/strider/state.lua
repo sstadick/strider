@@ -29,6 +29,7 @@ local function plugin_root()
 end
 
 local defaults = {
+	chat_theme = false,
 	auto_jump = true,
 	rex_status = true,
 	extension_path = nil,
@@ -147,6 +148,9 @@ M.config = vim.tbl_deep_extend("force", defaults, {
 M.sessions = {}
 
 function M.setup(opts)
+	if opts and opts.chat_theme ~= nil then
+		require("strider.ui.chat_theme").setup(opts.chat_theme)
+	end
 	local next_config = vim.tbl_deep_extend("force", M.config, opts or {})
 	if opts and opts.pi_cmd then
 		next_config.pi_cmd = opts.pi_cmd

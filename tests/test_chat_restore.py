@@ -307,7 +307,7 @@ class ChatRestoreTests(unittest.TestCase):
           local original = s.job_id
           local function settled() assert(vim.wait(6000, function() return not s.switching end), log()) end
           vim.ui.select = function(rows, opts, cb)
-            assert(rows[1].label == "Pi (current)" and rows[2].name == "codex")
+            assert(rows[1].label == "Pi (current)" and rows[2].name == "claude" and rows[3].name == "codex")
             cb(nil)
           end
           assert(submit("/backends"))

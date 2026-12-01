@@ -183,6 +183,7 @@ local function consume_json(session, data, tail_key, lane)
 		end
 	end
 	if event_count > 0 then
+		local job = session.last_job_id
 		-- Snapshot the events for the scheduled callback; clear reuse buffers.
 		local snapshot = {}
 		for i = 1, event_count do
@@ -194,6 +195,7 @@ local function consume_json(session, data, tail_key, lane)
 		end
 		schedule_for_worker(session, lane, function()
 			for i = 1, #snapshot do
+				if session.last_job_id ~= job then return end
 				if session.adapter then session.adapter:receive(snapshot[i])
 				else dispatch(snapshot[i], lane) end
 			end
@@ -223,7 +225,7 @@ local function consume_text(session, data, tail_key, lane)
 	end)
 end
 
-local function launch_worker(session, cmd)
+local function launch_worker(session, cmd, replacing)
 	local lane = session.lane
 	local started, job_id = pcall(vim.fn.jobstart, cmd, {
 		env = { STRIDER_LANE = lane },
@@ -255,7 +257,7 @@ local function launch_worker(session, cmd)
 	})
 
 	if not started or job_id <= 0 then
-		chat_session.release(session)
+		if not replacing then chat_session.release(session) end
 		ui.notify("Failed to start " .. cmd[1] .. ": " .. tostring(job_id), vim.log.levels.ERROR)
 		return false
 	end
@@ -263,6 +265,16 @@ local function launch_worker(session, cmd)
 	session.job_id = job_id
 	session.last_job_id = job_id
 	session.stdout_tail, session.stderr_tail = "", ""
+	return true
+end
+
+-- Some CLI backends select/resume a session through startup arguments. Replace
+-- just the process; keep the lane, UI and pending command. Old events are fenced
+-- by last_job_id, including the exit callback from the retired process.
+function M.replace_worker(session, cmd)
+	local old_job = session.job_id
+	if not launch_worker(session, cmd, true) then return false end
+	if old_job then pcall(vim.fn.jobstop, old_job) end
 	return true
 end
 
@@ -281,6 +293,7 @@ function M.start(arg1, arg2, backend, fresh)
 	local cmd = M.command_list(lane, backend)
 	local keep_log = session.last_job_id == nil and session.log_buf ~= nil
 	local driver = backends.driver(backend)
+	if driver and driver.prepare then driver.prepare(session, cmd) end
 	if lane == "main" and not driver then
 		chat_session.prepare(session, cmd, session.switching ~= nil)
 	end

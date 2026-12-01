@@ -591,6 +591,7 @@ function M.ensure_compose_buffer(on_send)
 			return
 		end
 		vim.schedule(function()
+			if vim.api.nvim_get_current_win() ~= compose_win then return end
 			if vim.api.nvim_win_is_valid(compose_win) and vim.api.nvim_win_get_buf(compose_win) == buf then
 				vim.api.nvim_set_current_win(compose_win)
 				local last = math.max(vim.api.nvim_buf_line_count(buf), 1)
@@ -663,7 +664,8 @@ function M.ensure_compose_buffer(on_send)
 		-- Keep the user in the compose window + insert mode for the next
 		-- message. Scheduled so it lands after any activity echo / scroll
 		-- effects from the dispatch.
-		resume_compose()
+		-- A synchronous command may have opened a picker. Leave its focus alone.
+		if vim.api.nvim_get_current_buf() == buf then resume_compose() end
 	end
 
 	local function leave_insert()

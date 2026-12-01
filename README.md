@@ -6,12 +6,12 @@
 > [!IMPORTANT]
 > This project was written for me, to be useful for me. PRs are welcome, but they will be strictly gated to not add feature bloat.
 
-Strider brings Pi or Codex into Neovim. It keeps
+Strider brings Pi, Codex, or Claude Code into Neovim. It keeps
 main chat, flow work, and review on dedicated lanes, with scoped commands for
 search, patch, side questions, and walkthroughs.
 
 The default backend uses your existing Pi models, extensions, and sessions.
-Type `/backends` in chat or run `:StriderBackend` to continue the conversation on Pi or Codex. Strider remembers your choice per project.
+Type `/backends` in chat or run `:StriderBackend` to continue the conversation on Pi, Codex, or Claude. Strider remembers your choice per project.
 [Backend setup and differences](docs/usage.md#choosing-a-backend)
 
 ## Examples
@@ -202,6 +202,8 @@ require("strider").setup()
 
 Run `:StriderBackend codex` to use Codex in the current project. To make Codex your default for new projects, add `backend = "codex"` to your Strider setup.
 
+For Claude Code, authenticate with `claude auth login`, then run `:StriderBackend claude`. Use `backend = "claude"` to make it the default for new projects. [Claude setup and supported commands](docs/usage.md#claude-code)
+
 Optional Pi lane-specific startup models can be selected with `PI_MODEL_ENV`:
 
 ```lua
@@ -243,7 +245,7 @@ panes:
 
 - Neovim 0.12+
 - Git, used by Neovim's built-in `vim.pack`
-- A configured backend on the Neovim host. Pi uses `pi` 1.3.0+ with a configured provider. Codex uses the authenticated `codex` CLI with `app-server` support.
+- A configured backend on the Neovim host. Pi uses `pi` 1.3.0+ with a configured provider. Codex uses the authenticated `codex` CLI with `app-server` support. Claude uses the authenticated `claude` CLI with bidirectional `stream-json` support.
 - `nvim-treesitter` with `markdown`, `markdown_inline`, and language parsers
   for files you expect to inspect
 - `render-markdown.nvim`
@@ -277,7 +279,7 @@ panes:
 | `:StriderRetry` | Re-dispatch a stalled review plan turn |
 | `:StriderStop` | Abort the main-lane turn |
 | `:StriderStopFlow` | Abort active Q/Search/Patch worker turns |
-| `:StriderBackend [pi\|codex]` | Pick a backend or switch directly, carrying the current chat |
+| `:StriderBackend [pi\|codex\|claude]` | Pick a backend or switch directly, carrying the current chat |
 | `:StriderSessions` | Browse saved sessions on the selected backend |
 | `:StriderResume [id-or-path]` | Resume a saved session on the selected backend |
 

@@ -1,6 +1,6 @@
 -- Pi uses the original RPC protocol. Other drivers translate their wire protocol
 -- at the job boundary and deliver results to the same lane/UI handlers.
-local drivers = { codex = "strider.codex" }
+local drivers = { codex = "strider.codex", claude = "strider.claude" }
 local M = {}
 
 function M.names()

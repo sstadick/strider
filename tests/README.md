@@ -77,3 +77,16 @@ tmux attach -t <session-name>
 The fake backend keeps the tests deterministic.
 The minimal init does not install plugins during test runs; it reuses the user's existing telescope/fzf setup.
 The real-pi launcher and smoke test are for live model debugging and should stay optional.
+
+## Claude adapter and backend picker
+
+```bash
+python3 -m unittest tests.test_claude_backend tests.test_backend_picker
+```
+
+The Claude fixture exercises streaming, images, tool permission guards,
+questions/cancellation, queued input, stop during startup, failed workers,
+session restoration, model/effort controls, compaction, independent worker
+lanes, review context/notes, and conversation transfer with Codex. It never
+calls a provider. The picker regression uses a real Neovim TUI and Telescope
+to verify that `/backends` and `/backend` retain focus until selection.

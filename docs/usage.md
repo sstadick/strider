@@ -38,8 +38,8 @@ README.
 | `:StriderStop` | Abort the current main-lane turn |
 | `:StriderStopFlow` | Abort active Q/Search/Patch worker turns |
 | `:StriderStatus` | Open the current lane/status/control summary |
-| `:StriderSessions` | Browse saved pi sessions for this project |
-| `:StriderResume [id-or-path]` | Resume a saved pi session |
+| `:StriderSessions` | Browse saved sessions on the selected backend for this project |
+| `:StriderResume [id-or-path]` | Resume a saved session on the selected backend |
 | `:StriderRetry` | Re-dispatch a stalled plan turn |
 
 `:StriderSearch`, `:StriderReview`, `:StriderPatch`, `:StriderQ`,
@@ -82,7 +82,7 @@ Type into the `:StriderChat` compose split. Leading `/` routes to pi
 extensions instead of the model. Beyond Strider's own `/prompt`, `/review`,
 and related commands, compose supports:
 
-- `/backends` - pick the backend for this project and continue the current chat. `/backend pi` and `/backend codex` switch directly.
+- `/backends` - pick the backend for this project and continue the current chat. `/backend pi`, `/backend codex`, and `/backend claude` switch directly.
 - `/models [filter]` - fuzzy-pick a model via telescope/fzf
 - `/tree` - jump to any previous user message in the session tree
 - `/thinking [level]` - cycle or set the reasoning level
@@ -139,7 +139,7 @@ last error.
 
 ## Choosing a backend
 
-Type `/backends` in the composer or run `:StriderBackend` to pick Pi or Codex. Give either command a backend name to switch directly. Strider remembers the choice for the project across Neovim restarts. The setup option sets the default for projects where you haven’t made a choice.
+Type `/backends` in the composer or run `:StriderBackend` to pick Pi, Codex, or Claude. Give either command a backend name to switch directly. Strider remembers the choice for the project across Neovim restarts. The setup option sets the default for projects where you haven’t made a choice.
 
 Switching an open chat creates a native conversation on the destination backend with the current user and assistant messages, available screenshots, and text from tool activity. Long tool results are shortened. The source conversation stays in its own history. The switch runs between chat turns and keeps your draft and read-only setting. New Q, search, patch, and review work uses the selected backend. Existing Q follow-ups and ongoing walkthroughs keep their original worker.
 
@@ -168,6 +168,57 @@ require("strider").setup({
 If a read-only tool reports `bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted` on Linux, run `codex sandbox -c 'sandbox_mode="read-only"' -- pwd` from the same project to check the host sandbox independently of Neovim.
 
 The app-server integration was tested with Codex CLI 0.172.0. [Codex app-server protocol](https://developers.openai.com/codex/app-server)
+
+### Claude Code
+
+Run `claude auth login` on the Neovim host, then select `/backend claude`.
+Strider launches Claude Code directly using its bidirectional streaming JSON
+protocol. It uses your existing Claude configuration and project instructions.
+
+```lua
+require("strider").setup({
+  backend = "claude", -- optional default for new projects
+  claude_cmd = { "claude" },
+  claude_models = {
+    chat = { model = "sonnet", effort = "high" },
+    fast = { model = "haiku" },
+    deep = { model = "opus", effort = "high" },
+  },
+})
+```
+
+Profiles accept `chat`, `q`, `fast`, `deep`, `search`, `patch`, and `review`;
+`reasoning` is an alias for `effort`. Omitted values use Claude's defaults.
+
+- Chat streams text, thinking, and tool activity. Images from screenshot and
+  Scrawl paste are sent as native image blocks. Main chat is saved in Claude's
+  native project history and restored when Neovim reopens. `CLAUDE_CONFIG_DIR`
+  is respected. `/sessions`, `/resume`, `/new`, and `:StriderTranscript` work.
+- `/models` lists the models reported by Claude. `/thinking [level]` sets or
+  cycles the selected model's supported effort levels. Changing effort restarts
+  the worker and resumes the same conversation. `/compact [instructions]`
+  requests native compaction, and `:StriderStop` interrupts the running turn.
+- Sending another message during a turn queues a follow-up. It runs after the
+  current Claude result; Stop cancels the queued messages too. Questions from
+  Claude open Neovim pickers or inputs.
+- Q, search, patch, and review use independent workers without persistent Claude
+  session files. Review requests a structured plan; subsequent stop questions
+  retain the review context. A forwarded review summary is saved locally and
+  included in your next chat prompt without starting an extra model turn.
+- Read-only turns allow inspection tools such as Read, Glob, Grep, and web
+  search. Strider's permission hook denies Bash, edits, subagents, and unknown
+  MCP tools in those turns. This is a tool permission guard, not an OS sandbox.
+  Patch and writable chat allow tool execution. Stop before toggling chat
+  permissions with `gR` or `:StriderChatReadOnly off`.
+- Backend switches carry visible conversation text, images, and tool summaries.
+  Claude receives the carried context with the next user prompt. Strider retains
+  it across restarts, even before that first prompt.
+
+Pi extensions, `/tree`, `/fork`, HTML export, and `strider_vim` are unavailable
+on this backend; unsupported commands report an error and leave chat usable.
+The transport handshake was checked against Claude Code 2.1.311; the automated
+adapter tests use a local protocol fixture. Live provider testing requires a
+valid Claude login. [Claude Agent SDK streaming protocol](https://github.com/anthropics/claude-agent-sdk-python)
 
 ## Lane Model Profiles
 

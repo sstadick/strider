@@ -31,6 +31,7 @@ end
 local defaults = {
 	backend = "pi",
 	codex_cmd = { "codex" },
+	claude_cmd = { "claude" },
 	chat_theme = false,
 	auto_jump = true,
 	rex_status = true,
@@ -162,6 +163,9 @@ function M.setup(opts)
 	end
 	if opts and opts.codex_cmd then
 		next_config.codex_cmd = type(opts.codex_cmd) == "string" and { opts.codex_cmd } or opts.codex_cmd
+	end
+	if opts and opts.claude_cmd then
+		next_config.claude_cmd = type(opts.claude_cmd) == "string" and { opts.claude_cmd } or opts.claude_cmd
 	end
 	assert(require("strider.backends").supports(next_config.backend), "Unknown Strider backend: " .. tostring(next_config.backend))
 	if next_config.backend ~= M.config.backend then

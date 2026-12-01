@@ -12,6 +12,7 @@ local render_config = {
 		width = "block", left_pad = 1, right_pad = 1, highlight_inline = "@markup.raw",
 	},
 	bullet = { icons = { "•", "◦" } },
+	pipe_table = { enabled = false },
 	sign = { enabled = false },
 	win_options = {
 		conceallevel = { rendered = CONCEAL_LEVEL },
@@ -36,6 +37,7 @@ local function apply_render_markdown_config(buf)
 	if not ok or type(state.get) ~= "function" or not state.config then
 		return false
 	end
+	require("strider.ui.markdown_tables").configure_renderer(state)
 	local got, config = pcall(state.get, buf, render_config)
 	if not got or type(config) ~= "table" then
 		return false
@@ -76,6 +78,7 @@ function M.keep_conceal(buf)
 		return false
 	end
 	vim.b[buf].strider_keep_markdown_conceal = true
+	require("strider.ui.markdown_tables").attach(buf)
 	ensure_autocmd(buf)
 	return apply_render_markdown_config(buf)
 end
@@ -85,6 +88,7 @@ function M.refresh(buf, win)
 		return false
 	end
 	apply_render_markdown_config(buf)
+	require("strider.ui.markdown_tables").schedule(buf)
 	local ok, render_markdown = pcall(require, "render-markdown")
 	if not ok or type(render_markdown.render) ~= "function" then
 		return false

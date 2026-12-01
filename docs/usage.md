@@ -341,6 +341,12 @@ stays where it streamed. Assistant Markdown stays intact for copying, including
 fenced code and lists. With `render-markdown.nvim`, Strider formats headings
 and code blocks in its own windows.
 
+Tables wrap long cells inside their columns and adapt to the pane width. Very
+narrow panes show each row as labeled fields. Inline emphasis, code, and links
+remain readable; copying and saved history retain the original Markdown. If the
+same buffer appears in multiple panes, tables fit the narrowest one. Neovim can
+leave extra vertical spacing where a long concealed source row would wrap.
+
 Main chat follows your editor colorscheme by default. Use
 `:StriderChatTheme codex` for a neutral dark palette, or press Tab after
 `:StriderChatTheme ` to pick an installed colorscheme. The change applies

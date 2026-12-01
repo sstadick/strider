@@ -150,7 +150,6 @@ local function ensure_card_buffer(card, lane)
 	end, "Previous Strider flow card")
 	return buf
 end
-local sync_legacy_q = q_cards.sync_legacy
 local function card_window(card)
 	if not card then
 		return nil
@@ -438,7 +437,6 @@ local function open_card_window(session, card)
 	end
 	configure_card_window(win)
 	card.win = win
-	sync_legacy_q(session, card)
 	return win
 end
 local function latest_card(session, kind)
@@ -487,7 +485,6 @@ local ctx = {
 	regular_card_windows = regular_card_windows,
 	render_card = render_card,
 	state = state,
-	sync_legacy_q = sync_legacy_q,
 }
 
 require("strider.ui.flow_card_actions").attach(M, ctx)

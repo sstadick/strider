@@ -123,6 +123,14 @@ vim.api.nvim_create_user_command("StriderStopFlow", function()
 	require("strider").stop_flow()
 end, { desc = "Abort the current flow-lane Strider turn" })
 
+vim.api.nvim_create_user_command("StriderBack", function()
+	require("strider.ui.chat_links").back()
+end, { desc = "Return to the chat location that opened a file" })
+
+vim.api.nvim_create_user_command("StriderTranscript", function()
+	require("strider").transcript()
+end, { desc = "Open the full active Pi branch in a scratch split" })
+
 vim.api.nvim_create_user_command("StriderSessions", function()
 	require("strider").sessions()
 end, { desc = "Browse saved Strider/pi sessions" })
@@ -134,3 +142,13 @@ end, { nargs = "*", complete = "file", desc = "Resume a Strider/pi session by id
 vim.api.nvim_create_user_command("StriderStatus", function()
 	require("strider").status()
 end, { desc = "Open the Strider status surface" })
+
+vim.api.nvim_create_autocmd("VimLeavePre", {
+	callback = function()
+		if package.loaded["strider.rex"] then require("strider.rex").clear() end
+		local state = package.loaded["strider.state"]
+		if state then
+			require("strider.chat_session").release(state.get_session("main"))
+		end
+	end,
+})

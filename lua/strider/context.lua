@@ -64,4 +64,13 @@ function M.read_excerpt(path, start_line, end_line)
 	return table.concat(lines, "\n")
 end
 
+function M.strip_strider_footer(text)
+	if not text then
+		return nil
+	end
+	local cleaned = text:gsub("\n?<STRIDER_STATUS>.-</STRIDER_STATUS>%s*$", "")
+	cleaned = vim.trim(cleaned)
+	return cleaned ~= "" and cleaned or text
+end
+
 return M

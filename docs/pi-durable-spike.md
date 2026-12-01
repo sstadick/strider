@@ -61,10 +61,8 @@ Relevant source:
 - [`review.lua`](../lua/strider/review.lua#L418): acceptance is a local table update.
 - [`init.lua`](../lua/strider/init.lua#L373): display-text context copying.
 
-Two important gaps: accepted review stops are not currently persisted/restored
-as the product instructions intend; forwarding a review summary currently
-appends it to the main **display log**, not the main model conversation
-(`init.lua:228–259`). Both can also be fixed without durable.
+Accepted review stops still live in editor state. Forwarded review summaries
+now use a Pi custom message in the main conversation and survive an editor restart.
 
 Scale: about 12,035 Lua lines and 1,022 extension TypeScript lines. Roughly
 5,600 Lua lines are `ui.lua`/`ui/*`. The RPC modules total about 1,503 lines,

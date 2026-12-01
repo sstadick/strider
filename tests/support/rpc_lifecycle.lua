@@ -70,9 +70,10 @@ end
 function H.start(lane, operation)
 	assert(rpc.start(lane, vim.fn.getcwd()))
 	state.set_pending_request(operation, { card_id = "card", summary_id = "patch" }, lane)
-	local stream = H.streams[state.get_session(lane).job_id]
+	local id = state.get_session(lane).job_id
+	local stream = H.streams[id]
 	return function(event)
-		stream(0, { vim.json.encode(event), "" })
+		stream(id, { vim.json.encode(event), "" })
 		H.drain()
 	end
 end

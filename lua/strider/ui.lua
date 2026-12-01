@@ -1,3 +1,5 @@
+local chat_activity = require("strider.ui.chat_activity")
+local chat_history = require("strider.ui.chat_history")
 local chat_card = require("strider.ui.chat_card")
 local clipboard = require("strider.clipboard")
 local flow_cards = require("strider.ui.flow_cards")
@@ -25,7 +27,6 @@ local log_steer_hl = G.log_steer
 local log_followup_hl = G.log_followup
 local log_tool_hl = G.log_tool
 local log_thinking_hl = G.log_thinking
-local log_rule_hl = G.log_rule
 local log_error_hl = G.log_error
 local log_muted_hl = G.log_muted
 local log_user_prefix = "› "
@@ -331,20 +332,18 @@ function M.ensure_log_buffer(lane)
 		return session.log_buf
 	end
 
+	local name = log_name(lane)
+	local existing = vim.fn.bufnr(name)
+	if existing > 0 and vim.api.nvim_buf_get_name(existing) == name then
+		session.log_buf = existing
+		vim.api.nvim_buf_clear_namespace(existing, log_namespace, 0, -1)
+		vim.api.nvim_buf_set_lines(existing, 0, -1, false, {})
+		return existing
+	end
 	local buf = vim.api.nvim_create_buf(false, true)
-	vim.api.nvim_buf_set_name(buf, log_name(lane))
+	vim.api.nvim_buf_set_name(buf, name)
 	configure_scratch_buffer(buf, "markdown")
-	-- Setting `filetype = "markdown"` on a hidden scratch buffer doesn't
-	-- always run the full FileType pipeline. Replay it manually, but do so
-	-- with this buffer temporarily current: some ftplugins (including
-	-- Neovim's built-in markdown ftplugin) call buffer-local APIs like
-	-- `vim.treesitter.start()` without an explicit buffer argument.
-	pcall(vim.api.nvim_buf_call, buf, function()
-		vim.api.nvim_exec_autocmds("FileType", { buffer = buf, modeline = false })
-	end)
-	-- Belt-and-braces: if the FileType pipeline didn't start treesitter,
-	-- do it explicitly for the log buffer. No-op / silent if the markdown
-	-- parser isn't installed.
+	-- Start highlighting on hidden logs as well as visible ones.
 	pcall(vim.treesitter.start, buf, "markdown")
 	session.log_buf = buf
 	return buf
@@ -461,14 +460,23 @@ function M.refresh_log_winbar(lane)
 	end
 end
 
-local function configure_log_window(win)
+local function configure_log_window(win, lane)
 	vim.wo[win].wrap = true
 	vim.wo[win].linebreak = true
 	vim.wo[win].number = false
 	vim.wo[win].relativenumber = false
-	vim.wo[win].signcolumn = "no"
+	vim.wo[win].signcolumn = "yes:1"
+	vim.wo[win].winhighlight = "SignColumn:Normal"
 	vim.wo[win].foldcolumn = "0"
 	vim.wo[win].cursorline = false
+	if lane == "main" then
+		vim.wo[win].winhighlight = "SignColumn:Normal,Folded:Comment"
+		chat_activity.configure(win)
+		vim.keymap.set("n", "gf", chat_activity.jump_at_cursor, { buffer = vim.api.nvim_win_get_buf(win), desc = "Open referenced file" })
+		vim.keymap.set("n", "gx", require("strider.ui.chat_links").open_web, { buffer = vim.api.nvim_win_get_buf(win), desc = "Open web link" })
+		vim.keymap.set("n", "g<CR>", function() chat_activity.detail_at_cursor(true) end, { buffer = vim.api.nvim_win_get_buf(win), desc = "Inspect retained tool output" })
+		vim.keymap.set("n", "<CR>", chat_activity.detail_at_cursor, { buffer = vim.api.nvim_win_get_buf(win), desc = "Inspect Strider activity" })
+	end
 	markdown_render.apply_to_window(win)
 end
 
@@ -480,7 +488,7 @@ function M.open_log(opts, lane)
 	local buf = M.ensure_log_buffer(lane)
 	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
 		if vim.api.nvim_win_is_valid(win) then
-			configure_log_window(win)
+			configure_log_window(win, lane)
 			if log_follow_value(win) == nil then
 				update_log_follow_state(win)
 			end
@@ -498,7 +506,7 @@ function M.open_log(opts, lane)
 	vim.cmd("botright vsplit")
 	local win = vim.api.nvim_get_current_win()
 	vim.api.nvim_win_set_buf(win, buf)
-	configure_log_window(win)
+	configure_log_window(win, lane)
 	set_log_follow(win, true)
 	scroll_log_windows(buf)
 	M.refresh_log_winbar(lane)
@@ -974,6 +982,8 @@ end
 -- max. Removes ~20% of max to avoid trimming on every append. Extmarks on
 -- trimmed lines auto-delete.
 local function trim_log_buffer(buf)
+	local main = state.get_session("main")
+	if main and main.log_buf == buf then return chat_activity.trim(main) end
 	local max = state.get_config().log_max_lines
 	if not max or max <= 0 then
 		return
@@ -987,6 +997,7 @@ local function trim_log_buffer(buf)
 end
 
 function M.append(lines, lane)
+	if normalize_lane(lane) == "main" then chat_activity.boundary(state.get_session("main")) end
 	local buf = M.ensure_log_buffer(lane)
 	local items = log_lines(lines)
 	if #items == 0 then
@@ -1016,27 +1027,10 @@ local log_label_hl = {
 	["review-comments"] = log_tool_hl,
 }
 
-local function log_turn_rule(_buf)
-	-- Markdown thematic break. render-markdown.nvim expands this to a
-	-- window-width rule, so we don't need to guess the pane width here.
-	return "---"
-end
-
-local function log_has_content(buf)
-	if not buf or not vim.api.nvim_buf_is_valid(buf) then
-		return false
-	end
-	for _, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
-		if vim.trim(line) ~= "" then
-			return true
-		end
-	end
-	return false
-end
-
 -- Codex-style verb labels for block headers. Unlisted labels use the
 -- raw label name.
 local block_verbs = {
+	review = "Review summary",
 	assistant = "",
 	user = log_user_prefix,
 	thinking = "Thought",
@@ -1134,7 +1128,7 @@ local function insert_log_items(buf, items, opts)
 end
 
 local function prompt_block_lines(text, prefix)
-	local lines = { "" }
+	local lines = {}
 	local first = true
 	for _, line in ipairs(vim.split(text, "\n", { plain = true })) do
 		if line == "" then
@@ -1159,28 +1153,18 @@ local function prompt_marker(label)
 end
 
 local function highlight_prompt_block(buf, start_line, items, prefix, marker_hl)
-	pcall(vim.api.nvim_buf_set_extmark, buf, log_namespace, start_line, 0, {
-		end_row = start_line + #items,
-		hl_group = log_user_bg_hl,
-		hl_eol = true,
-		priority = 3,
-	})
-	for offset = 1, #items - 1 do
-		local row = start_line + offset
-		local line_text = items[offset + 1] or ""
-		if vim.trim(line_text) ~= "" then
-			pcall(vim.api.nvim_buf_set_extmark, buf, log_namespace, row, 0, {
-				end_row = row + 1,
-				hl_group = log_user_hl,
-				priority = 10,
+	for i, line in ipairs(items) do
+		if i < #items then
+			local marker = vim.startswith(line, prefix)
+			local indent = marker and prefix or log_user_continuation
+			vim.api.nvim_buf_set_extmark(buf, log_namespace, start_line + i - 1, 0, {
+				end_col = vim.startswith(line, indent) and #indent or 0,
+				conceal = "",
+				line_hl_group = log_user_bg_hl,
+				sign_text = marker and vim.trim(prefix) or nil,
+				sign_hl_group = marker_hl,
+				priority = 160,
 			})
-			if line_text:sub(1, #prefix) == prefix then
-				pcall(vim.api.nvim_buf_set_extmark, buf, log_namespace, row, 0, {
-					end_col = #prefix,
-					hl_group = marker_hl,
-					priority = 12,
-				})
-			end
 		end
 	end
 end
@@ -1201,15 +1185,13 @@ local function append_prompt_block(buf, label, text, lane, opts)
 	return true
 end
 
-local function block_lines(label, text, buf)
+local function block_lines(label, text)
+	if label == "worked" then return { "  " .. text, "" } end
+	if label == "review" then
+		text = text:gsub("^Review summary\n\n", "", 1)
+	end
 	local lines = {}
-	if label == "assistant" then
-		if log_has_content(buf) then
-			vim.list_extend(lines, { "", log_turn_rule(buf), "" })
-		else
-			table.insert(lines, "")
-		end
-	else
+	if label ~= "assistant" then
 		local verb = block_verbs[label]
 		table.insert(lines, "")
 		table.insert(lines, verb and verb ~= "" and ("• " .. verb) or ("• " .. label))
@@ -1223,19 +1205,10 @@ local function block_lines(label, text, buf)
 	return lines
 end
 
-local function highlight_rule_line(buf, start_line, items)
-	for offset = 0, #items - 1 do
-		if (items[offset + 1] or ""):match("^%-%-%-+$") then
-			local row = start_line + offset
-			pcall(vim.api.nvim_buf_set_extmark, buf, log_namespace, row, 0, {
-				end_row = row + 1,
-				hl_group = log_rule_hl,
-				hl_eol = true,
-				priority = 6,
-			})
-			return
-		end
-	end
+local function mark_reply(buf, row, id)
+	return vim.api.nvim_buf_set_extmark(buf, log_namespace, row, 0, {
+		id = id, sign_text = "•", sign_hl_group = log_assistant_hl, priority = 150,
+	})
 end
 
 local function highlight_header_line(buf, label, start_line, items)
@@ -1265,7 +1238,14 @@ local function highlight_block_bg(buf, start_line, end_line, group, priority)
 end
 
 local function highlight_block(buf, label, start_line, end_line, items)
-	highlight_rule_line(buf, start_line, items)
+	if label == "worked" then
+		vim.api.nvim_buf_set_extmark(buf, log_namespace, start_line, 0, { end_col = #items[1], hl_group = "Comment" })
+		return
+	end
+	if label == "assistant" then
+		mark_reply(buf, start_line)
+		return
+	end
 	highlight_header_line(buf, label, start_line, items)
 	if label == "thinking" then
 		highlight_block_bg(buf, start_line, end_line, log_thinking_hl, 4)
@@ -1281,18 +1261,59 @@ function M.append_block(label, text, lane, opts)
 	ensure_chunk_style()
 	local buf = M.ensure_log_buffer(lane)
 
+	if normalize_lane(lane) == "main" then
+		local session = state.get_session("main")
+		if label == "thinking" then return chat_activity.thought(session, text) end
+		chat_activity.boundary(session, label)
+	end
+
 	if label == "user" or label == "steer" or label == "followup" then
 		append_prompt_block(buf, label, text, lane, opts)
+		if normalize_lane(lane) == "main" then chat_activity.trim(state.get_session("main")) end
 		return
 	end
 
-	local items = log_lines(block_lines(label, text, buf))
+	local items = log_lines(block_lines(label, text))
 	local start_line = insert_log_items(buf, items, opts)
 	if not start_line then
 		return
 	end
 
 	highlight_block(buf, label, start_line, start_line + #items - 1, items)
+	if normalize_lane(lane) == "main" then chat_activity.trim(state.get_session("main")) end
+	scroll_log_windows(buf)
+end
+
+local function history_rows(role, text)
+	if role == "user" then
+		return prompt_block_lines(text, log_user_prefix)
+	end
+	return block_lines(role, text)
+end
+
+local function highlight_history(buf, span)
+	if span.role == "user" then
+		highlight_prompt_block(buf, span.start, span.rows, log_user_prefix, log_user_hl)
+	else
+		highlight_block(buf, span.role, span.start, span.start + #span.rows - 1, span.rows)
+	end
+end
+
+function M.start_chat_tool(event)
+	M.ensure_log_buffer("main")
+	chat_activity.start(state.get_session("main"), event)
+end
+
+function M.update_chat_tool(event, finished)
+	chat_activity.update(state.get_session("main"), event, finished)
+end
+
+M.settle_chat_activity = chat_activity.settled
+
+function M.restore_chat_history(session, snapshot)
+	local buf = M.ensure_log_buffer("main")
+	ensure_chunk_style()
+	chat_history.replace(session, snapshot, buf, state.get_config().log_max_lines or 0, history_rows, highlight_history)
 	scroll_log_windows(buf)
 end
 
@@ -1327,11 +1348,12 @@ function M.append_compact_tool_output(text, tool_opts, lane, opts)
 	})
 end
 
-function M.start_live_block(lane)
+function M.start_live_block(lane, kind)
+	if lane == "main" and kind == "assistant" then chat_activity.boundary(state.get_session(lane)) end
 	return live_block.start(lane, {
 		ensure_log_buffer = M.ensure_log_buffer,
 		finalize = M.finalize_live_block,
-	})
+	}, kind)
 end
 
 function M.ensure_live_block(lane)
@@ -1340,17 +1362,21 @@ function M.ensure_live_block(lane)
 	})
 end
 
-function M.update_live_block(full_text, lane)
+function M.update_live_block(full_text, lane, kind)
 	return live_block.update(full_text, lane, {
+		mark = kind ~= "thinking" and mark_reply or nil,
 		scroll = scroll_log_windows,
 	})
 end
 
 function M.finalize_live_block(label, text, lane)
-	return live_block.finalize(label, text, lane, {
+	live_block.finalize(label, text, lane, {
+		mark = mark_reply,
+		thought = chat_activity.thought,
 		append_block = M.append_block,
 		scroll = scroll_log_windows,
 	})
+	if lane == "main" then chat_activity.trim(state.get_session(lane)) end
 end
 
 local function configure_review_window(win)
@@ -1403,9 +1429,6 @@ function M.set_review_lines(lines)
 	session.review_win = win
 end
 
-local function ensure_q_answer_buffer(lane)
-	return flow_cards.ensure_q_answer_buffer(lane)
-end
 
 function M.create_q_answer(prompt, lane, opts)
 	return flow_cards.create_q_answer(prompt, lane, opts)
@@ -1433,6 +1456,10 @@ end
 
 function M.focus_flow_card(id, lane)
 	return flow_cards.focus_card(id, lane)
+end
+
+function M.get_q_card(id, lane)
+	return flow_cards.get_q_card(id, lane)
 end
 
 function M.get_flow_card(id, lane)
@@ -1488,9 +1515,11 @@ local function progress_buffers(target, lane)
 		table.insert(bufs, M.ensure_log_buffer(lane))
 	end
 	if target == "q" then
-		local q_buf = ensure_q_answer_buffer(lane)
-		if q_buf then
-			table.insert(bufs, q_buf)
+		local pending = state.peek_pending_request(lane)
+		local meta = pending and pending.metadata
+		local card = meta and flow_cards.get_card(meta.card_id, meta.card_lane)
+		if card then
+			table.insert(bufs, card.buf)
 		end
 	end
 	return bufs
@@ -1501,14 +1530,14 @@ function M.start_activity(title, target, operation, lane)
 	M.finish_activity(nil, "cancel", lane)
 	session.progress = {
 		title = title,
-		target = target or "log",
+		buffers = progress_buffers(target or "log", lane),
 		operation = operation,
 		-- hrtime is nanoseconds, monotonic. Drives the elapsed time next to
 		-- `Working` in the compose winbar so the user can see the turn is
 		-- moving even while the spin label is between rotations.
 		started_at = vim.uv.hrtime(),
 	}
-	for _, buf in ipairs(progress_buffers(session.progress.target, lane)) do
+	for _, buf in ipairs(session.progress.buffers) do
 		set_buffer_busy(buf, true)
 	end
 	-- Keep the one-shot activity echo, but move the rotating status out of the
@@ -1516,6 +1545,7 @@ function M.start_activity(title, target, operation, lane)
 	vim.defer_fn(function()
 		activity_echo(title)
 	end, 10)
+	require("strider.rex").start(lane, operation)
 	start_spin(session.progress, lane)
 	if normalize_lane(lane) == "main" then
 		session.chat_card_status = nil
@@ -1529,11 +1559,12 @@ function M.finish_activity(message, status, lane)
 	if not progress then
 		return
 	end
-	for _, buf in ipairs(progress_buffers(progress.target, lane)) do
+	for _, buf in ipairs(progress.buffers) do
 		set_buffer_busy(buf, false)
 	end
 	activity_echo(message or progress.title)
 	session.progress = nil
+	require("strider.rex").finish(lane, status)
 	stop_spin(lane)
 	M.refresh_compose_winbar(lane)
 	M.refresh_log_winbar(lane)
@@ -1714,14 +1745,33 @@ function M.hide_review()
 	end
 end
 
-function M.jump_to_file(path, line)
-	if not state.get_config().auto_jump or not path or path == "" then
+function M.jump_to_file(path, line, opts)
+	opts = opts or {}
+	if (not opts.explicit and not state.get_config().auto_jump) or not path or path == "" then
 		return
 	end
 
 	local buf = vim.fn.bufnr(path)
+	if opts.explicit then
+		if buf > 0 and vim.api.nvim_buf_get_name(buf) ~= path then buf = -1 end
+		if vim.fn.filereadable(path) == 0 and (buf < 1 or not vim.api.nvim_buf_is_loaded(buf)) then
+			if not opts.quiet then notify("File unavailable: " .. path, vim.log.levels.WARN) end
+			return
+		end
+	end
 	local wins = buf > 0 and vim.fn.win_findbuf(buf) or {}
-	local win = wins[1] or target_window()
+	local win = wins[1]
+	if opts.explicit then
+		win = nil
+		for _, candidate in ipairs(wins) do
+			if is_file_target_window(candidate) then win = candidate; break end
+		end
+	end
+	win = win or target_window()
+	if not win and opts.explicit then
+		vim.cmd("topleft vsplit")
+		win = vim.api.nvim_get_current_win()
+	end
 	if not win then
 		return
 	end
@@ -1733,15 +1783,24 @@ function M.jump_to_file(path, line)
 		notify("Could not open " .. path .. ": " .. tostring(err), vim.log.levels.WARN)
 		return
 	end
+	if opts.explicit and not vim.bo[buf].modified and vim.bo[buf].autoread then
+		vim.cmd("checktime " .. buf)
+	end
 	marks.refresh_buffer(buf)
 
 	local target = tonumber(line) or 1
 	local max_line = math.max(vim.api.nvim_buf_line_count(buf), 1)
 	target = math.min(math.max(target, 1), max_line)
-	pcall(vim.api.nvim_win_set_cursor, win, { target, 0 })
+	local col = 0
+	if opts.col then
+		local text = vim.api.nvim_buf_get_lines(buf, target - 1, target, false)[1] or ""
+		col = math.min(#text, math.max(0, opts.col - 1))
+	end
+	pcall(vim.api.nvim_win_set_cursor, win, { target, col })
 	vim.api.nvim_win_call(win, function()
-		pcall(vim.cmd, "normal! zz")
+		pcall(vim.cmd, opts.explicit and "normal! zvzz" or "normal! zz")
 	end)
+	return win
 end
 
 function M.highlight_lines(path, lines, lane)

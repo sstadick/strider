@@ -60,6 +60,7 @@ function apiFor(h) {
       h.handlers.set(event, handlers);
     },
     registerCommand: (name, command) => h.commands.set(name, command),
+    appendEntry: (type, data) => h.entries.push({ type, data }),
     registerTool: (tool) => h.tools.set(tool.name, tool),
     getAllTools: () => [...h.tools.values()],
     setActiveTools: (names) => {
@@ -76,7 +77,7 @@ async function createHarness() {
   const h = {
     handlers: new Map(), commands: new Map(),
     tools: new Map(builtinTools.map(name => [name, { name }])),
-    widgets: [], statuses: new Map(), notifications: [], sent: [],
+    widgets: [], statuses: new Map(), notifications: [], sent: [], entries: [],
     activeTools: [], toolUpdates: [], idle: true,
     usage: { tokens: 14000, contextWindow: 200000, percent: 7 },
   };
@@ -237,7 +238,11 @@ async function chatReadOnly() {
     await h.emit("message_end", { message: messageFor("user") });
     const guard = await h.call("write");
     assert.equal(guard?.block, mode === "patch" ? undefined : true, mode);
-    if (mode === "prompt") assert.match(guard.reason, /chat read-only mode/);
+    if (mode === "prompt") {
+      assert.match(guard.reason, /chat read-only mode/);
+      assert.match(h.sent.at(-1), /^Prompt request: Read-only chat mode is enabled\./);
+      assert.ok(h.sent.at(-1).endsWith("User request:\ninspect this repository"));
+    }
     assert.equal((await h.call("bash", unsafeBash))?.block, mode === "plan" ? true : undefined);
     await h.emit("agent_settled", { aborted: mode === "patch" });
     assert.equal(await h.call("write"), undefined, "chat flag does not guard idle work");
@@ -284,7 +289,27 @@ async function costAndWidgets() {
   assert.ok(h.widgets.at(-1).lines.includes("Cost: $0.0000"));
 }
 
-const scenarios = { messageBoundary, lowLevelEnd, retrySequence, settlement, chatReadOnly, costAndWidgets };
+async function workedFooter() {
+  const h = await createHarness();
+  process.env.STRIDER_LANE = "main";
+  let clock = 0;
+  Date.now = () => clock;
+  await h.emit("agent_start");
+  clock += 9000;
+  await h.emit("agent_settled");
+  assert.deepEqual(h.entries, []);
+  await h.emit("agent_start");
+  clock += 11000;
+  await h.emit("agent_end", { willRetry: true });
+  await h.emit("agent_start");
+  clock += 3000;
+  await h.emit("agent_settled");
+  await h.emit("agent_settled");
+  assert.deepEqual(h.entries, [{ type: "strider-worked", data: "Worked for 14s" }]);
+  assert.equal(h.statuses.get("strider-worked"), "Worked for 14s");
+}
+
+const scenarios = { messageBoundary, lowLevelEnd, retrySequence, settlement, chatReadOnly, costAndWidgets, workedFooter };
 const [scenario, ...args] = process.argv.slice(2);
 assert.ok(Object.hasOwn(scenarios, scenario), `unknown scenario: ${scenario}`);
 await scenarios[scenario](...args);

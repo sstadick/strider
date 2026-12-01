@@ -62,6 +62,9 @@ class StepperLifecycleTests(unittest.TestCase):
     def test_per_message_cost_and_widget_updates_are_preserved(self) -> None:
         self.run_scenario("costAndWidgets")
 
+    def test_worked_footer_spans_retries_and_appears_once(self) -> None:
+        self.run_scenario("workedFooter")
+
 
 if __name__ == "__main__":
     unittest.main()

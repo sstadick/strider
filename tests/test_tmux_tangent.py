@@ -33,6 +33,35 @@ class TmuxTangentTests(unittest.TestCase):
         self.repo_root = Path(__file__).resolve().parents[1]
         self.project_root = self.repo_root / "tests" / "fixtures" / "app"
 
+    def test_overlapping_questions_keep_independent_answers_and_busy_buffers(self) -> None:
+        with FixtureProject(self.project_root) as project_root:
+            with TmuxNvimHarness(self.repo_root, project_root) as h:
+                h.ex("StriderQ __strider_stream_delay__ first")
+                h.submit_popup(pause=0)
+                h.ex("StriderQ __strider_stream_delay__ second")
+                h.submit_popup(pause=0)
+                h.wait_until(lambda: h.lua_bool("""(function()
+                    local ui = require('strider.ui')
+                    local a, b = ui.get_q_card('flow-card-1','q'), ui.get_q_card('flow-card-2','q')
+                    return a and b and vim.bo[a.buf].busy == 1 and vim.bo[b.buf].busy == 1
+                end)()"""))
+                h.wait_until(lambda: h.lua_bool("""(function()
+                    local ui = require('strider.ui')
+                    local a, b = ui.get_q_card('flow-card-1','q'), ui.get_q_card(nil,'q')
+                    return a.status == 'success' and b.status == 'success'
+                        and vim.bo[a.buf].busy == 0 and vim.bo[b.buf].busy == 0
+                end)()"""))
+                self.assertTrue(h.lua_bool("""(function()
+                    local ui = require('strider.ui')
+                    local cards = require('strider.ui.flow_cards')
+                    local latest = ui.get_q_card(nil,'q')
+                    local a = ui.get_q_card('flow-card-1','q')
+                    cards.dismiss_card(latest.id,'q')
+                    ui.finish_q_answer('late event','success','q',latest.id)
+                    return ui.get_q_card(nil,'q') == a and a.answer_text ~= 'late event'
+                        and #(require('strider.state').get_session('q-2').flow_cards or {}) == 0
+                end)()"""))
+
     def test_q_no_args_opens_popup(self) -> None:
         with FixtureProject(self.project_root) as project_root:
             with TmuxNvimHarness(self.repo_root, project_root) as h:
@@ -163,10 +192,7 @@ class TmuxTangentTests(unittest.TestCase):
                 h.wait_until(lambda: h.expr("bufname('%')") == "strider://StriderQAnswer", timeout=3.0)
                 before = h.lua(
                     "(function() "
-                    "  local state = require('strider.state'); "
-                    "  local ui = require('strider.ui.flow_cards'); "
-                    "  local session = state.get_session('q'); "
-                    "  local card = ui.get_card(session.q_answer_card_id, 'q'); "
+                    "  local card = require('strider.ui').get_q_card(nil, 'q'); "
                     "  return table.concat({ card.id, card.worker_lane or '', tostring(#card.turns), card.model_label or '' }, ',') "
                     "end)()"
                 ).split(",")
@@ -184,10 +210,7 @@ class TmuxTangentTests(unittest.TestCase):
                 h.wait_until(
                     lambda: h.lua_bool(
                         "(function() "
-                        "  local state = require('strider.state'); "
-                        "  local ui = require('strider.ui.flow_cards'); "
-                        "  local session = state.get_session('q'); "
-                        "  local card = ui.get_card(session.q_answer_card_id, 'q'); "
+                        "  local card = require('strider.ui').get_q_card(nil, 'q'); "
                         "  return #card.turns == 2 and card.turns[2].status ~= 'running' "
                         "end)()"
                     ),
@@ -196,10 +219,7 @@ class TmuxTangentTests(unittest.TestCase):
 
                 after = h.lua(
                     "(function() "
-                    "  local state = require('strider.state'); "
-                    "  local ui = require('strider.ui.flow_cards'); "
-                    "  local session = state.get_session('q'); "
-                    "  local card = ui.get_card(session.q_answer_card_id, 'q'); "
+                    "  local card = require('strider.ui').get_q_card(nil, 'q'); "
                     "  return table.concat({ card.id, card.worker_lane or '', tostring(#card.turns), card.model_label or '' }, ',') "
                     "end)()"
                 ).split(",")

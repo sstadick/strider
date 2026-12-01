@@ -40,12 +40,12 @@ end
 
 local function handle_tool_start(event, lane)
 	local session = state.get_session(lane)
-	tools.append_tool(event.toolName, event.args, lane)
-
-	-- Mark the header row so handle_tool_end can insert the result right
-	-- after it (instead of appending at the end of the log, which
-	-- disconnects headers from results when tools run in parallel).
-	ui.mark_tool_header(event.toolCallId, lane)
+	if lane == "main" then
+		ui.start_chat_tool(event)
+	else
+		tools.append_tool(event.toolName, event.args, lane)
+		ui.mark_tool_header(event.toolCallId, lane)
+	end
 
 	-- Cache args for Strider planning tools — tool_execution_end events do not
 	-- carry args, so we have to capture them here while they're available.
@@ -77,7 +77,9 @@ local function handle_tool_end(event, lane)
 
 	-- Resolve where to place output: right after this tool's header when
 	-- the extmark is still valid, otherwise fall back to normal append.
-	local insert_row = ui.pop_tool_insert_row(event.toolCallId, lane)
+	local insert_row
+	if lane == "main" then ui.update_chat_tool(event, true)
+	else insert_row = ui.pop_tool_insert_row(event.toolCallId, lane) end
 	local insert_opts = insert_row and { insert_at = insert_row } or {}
 
 	-- Render textual output for tools where seeing the content helps the
@@ -88,7 +90,7 @@ local function handle_tool_end(event, lane)
 	-- render-markdown can syntax-highlight it; bash/grep/find/ls render
 	-- as compact transcript rows so markdown-looking output stays inert.
 	local compact_output = tools.compact_output_opts(event.toolName)
-	if tools.fenced_output(event.toolName) or compact_output then
+	if lane ~= "main" and (tools.fenced_output(event.toolName) or compact_output) then
 		local text = tools.tool_result_text(event)
 		if text then
 			if tools.fenced_output(event.toolName) then
@@ -153,7 +155,7 @@ local function handle_tool_end(event, lane)
 		ui.highlight_lines(path, lines, lane)
 		local added, removed = 0, 0
 		local diff_text = event.result and event.result.details and event.result.details.diff
-		if diff_text and diff_text ~= "" then
+		if lane ~= "main" and diff_text and diff_text ~= "" then
 			added, removed = tools.diff_stats(diff_text)
 			local suffix = string.format(" (+%d -%d)", added, removed)
 			ui.update_tool_line(insert_row and (insert_row - 1) or nil, "edit", path, suffix, lane)

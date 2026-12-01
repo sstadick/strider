@@ -21,10 +21,115 @@ class TmuxLogRenderingTests(unittest.TestCase):
         self.repo_root = Path(__file__).resolve().parents[1]
         self.project_root = self.repo_root / "tests" / "fixtures" / "app"
 
+    def test_reply_gutter_and_markdown_match_after_restore(self) -> None:
+        with FixtureProject(self.project_root) as project_root:
+            with TmuxNvimHarness(self.repo_root, project_root) as h:
+                self.assertTrue(h.lua_bool(r"""(function()
+                    local state, ui = require('strider.state'), require('strider.ui')
+                    local s = state.ensure_session('main', vim.fn.getcwd())
+                    local with_renderer = pcall(vim.cmd, 'packadd render-markdown.nvim')
+                    if with_renderer then require('render-markdown').setup({}) end
+                    local win = ui.open_log({}, 'main')
+                    local body = '## Resume\n\n- `code`\n\n```lua\nvim.cmd.StriderChat()\n```\n\n---'
+                    ui.append_block('user','Can I resume?','main')
+                    ui.append_block('assistant',body,'main')
+                    local function transcript()
+                        local rows = vim.api.nvim_buf_get_lines(s.log_buf,0,-1,false)
+                        local marks = vim.api.nvim_buf_get_extmarks(s.log_buf,
+                            vim.api.nvim_create_namespace('strider-log'),0,-1,{details=true})
+                        local signed = {}
+                        for _,mark in ipairs(marks) do
+                            if mark[4].sign_text then
+                                signed[rows[mark[2]+1]] = vim.trim(mark[4].sign_text)
+                            end
+                        end
+                        local text = vim.trim(table.concat(rows,'\n'))
+                        assert(text:find(body,1,true) and select(2,text:gsub('%-%-%-','')) == 1)
+                        assert(signed['## Resume'] == '•' and signed['› Can I resume?'] == '›')
+                        return text
+                    end
+                    local live = transcript()
+                    ui.restore_chat_history(s, {reason='resume', blocks={
+                        {role='user',text='Can I resume?'},{role='assistant',text=body}}})
+                    assert(transcript() == live and vim.wo[win].signcolumn == 'yes:1')
+                    if with_renderer then
+                        local renderer = require('render-markdown.state')
+                        local normal = vim.api.nvim_create_buf(true,false)
+                        vim.bo[normal].filetype = 'markdown'
+                        assert(renderer.get(s.log_buf).heading.icons[1] == '')
+                        assert(renderer.get(normal).heading.icons[1] ~= '')
+                    end
+                    return true
+                end)()"""))
+
+    def test_activity_keeps_parallel_results_and_reader_opened_folds_in_place(self) -> None:
+        with FixtureProject(self.project_root) as project_root:
+            with TmuxNvimHarness(self.repo_root, project_root) as h:
+                h.ex("StriderChat")
+                self.assertEqual(h.expr("mode()"), "i")
+                self.assertTrue(h.lua_bool(r"""(function()
+                    local ui, stream = require('strider.ui'), require('strider.rpc.chat_stream')
+                    local s = require('strider.state').get_session('main')
+                    local win = vim.fn.win_findbuf(s.log_buf)[1]
+                    local function row(needle)
+                        for i, text in ipairs(vim.api.nvim_buf_get_lines(s.log_buf,0,-1,false)) do
+                            if text:find(needle,1,true) then return i end
+                        end
+                    end
+                    local function closed(needle)
+                        return vim.api.nvim_win_call(win,function() return vim.fn.foldclosed(row(needle)) end)
+                    end
+                    local function start(name,id,args)
+                        ui.start_chat_tool({toolName=name,toolCallId=id,args=args})
+                    end
+                    local function done(id,text,failed)
+                        ui.update_chat_tool({toolCallId=id,result={content={{type='text',text=text}}},isError=failed},true)
+                    end
+                    stream.delta(s,{type='thinking_delta',contentIndex=0,delta='Looking through the parser.'},ui)
+                    assert(vim.wait(500,function() return row('Looking through') end))
+                    stream.delta(s,{type='thinking_end',contentIndex=0,content='Looking through the parser.'},ui)
+                    assert(closed('Looking through') == row('• Thought'))
+                    stream.delta(s,{type='text_delta',contentIndex=1,delta='Checking both inputs.'},ui)
+                    assert(vim.wait(500,function() return row('Checking both') end))
+                    ui.append_block('steer','Also check empty input.','main')
+                    stream.complete(s,{content={{type='thinking',thinking='Looking through the parser.'},
+                        {type='text',text='Checking both inputs now.'},{type='toolCall',id='a'}}},ui)
+                    assert(row('Checking both inputs now.') < row('Also check empty input.'))
+                    start('read','a',{path='a.lua'})
+                    start('read','b',{path='b.lua'})
+                    done('b','second result')
+                    done('a','first result')
+                    local head = row('Explored 2 files')
+                    assert(closed('first result') == head and row('first result') < row('second result'))
+                    vim.api.nvim_win_call(win,function()
+                        vim.api.nvim_win_set_cursor(win,{head,0})
+                        vim.cmd('normal! za')
+                    end)
+                    ui.append_block('thinking','Check the other path.','main')
+                    start('grep','c',{path='src',pattern='parser'})
+                    done('c','one match')
+                    assert(closed('first result') == -1 and closed('Check the other path.') > head)
+                    start('bash','x',{command='make test'})
+                    ui.update_chat_tool({toolCallId='x',partialResult={content={{type='text',
+                        text='first progress line\np2\np3\np4\np5\np6\nlatest progress'}}}},false)
+                    assert(row('latest progress') and not row('first progress line'))
+                    done('x','bad grammar\nCommand exited with code 7',true)
+                    start('bash','y',{command='make retry'})
+                    done('y','retry passed')
+                    ui.append_block('assistant','Both paths are covered.','main')
+                    assert(closed('Failed (exit 7)') == -1 and closed('retry passed') == row('• Ran make retry'))
+                    assert(require('strider.state').get_session('main').live_block == nil)
+                    return true
+                end)()"""))
+                screen = h.capture_pane()
+                self.assertNotIn("Looking through the parser.", screen)
+                self.assertNotIn("retry passed", screen)
+
     def test_edit_tool_emits_inline_diff_rows(self) -> None:
         with FixtureProject(self.project_root) as project_root:
             with TmuxNvimHarness(self.repo_root, project_root) as h:
                 h.ex("StriderChat update the fixture app")
+                h.ex("StriderChatReadOnly off")
                 h.wait_until(lambda: h.current_state()["buf"] == "strider://compose", timeout=3.0)
                 h.send("C-s", pause=0.3)
                 h.wait_until(
@@ -53,6 +158,7 @@ class TmuxLogRenderingTests(unittest.TestCase):
         with FixtureProject(self.project_root) as project_root:
             with TmuxNvimHarness(self.repo_root, project_root) as h:
                 h.ex("StriderChat update the fixture app")
+                h.ex("StriderChatReadOnly off")
                 h.wait_until(lambda: h.current_state()["buf"] == "strider://compose", timeout=3.0)
                 h.send("C-s", pause=0.3)
                 h.wait_until(
@@ -113,6 +219,7 @@ class TmuxLogRenderingTests(unittest.TestCase):
         with FixtureProject(self.project_root) as project_root:
             with TmuxNvimHarness(self.repo_root, project_root) as h:
                 h.ex("StriderChat update the fixture app")
+                h.ex("StriderChatReadOnly off")
                 h.wait_until(lambda: h.current_state()["buf"] == "strider://compose", timeout=3.0)
                 h.send("C-s", pause=0.3)
                 h.wait_until(
@@ -344,6 +451,7 @@ class TmuxLogRenderingTests(unittest.TestCase):
         with FixtureProject(self.project_root) as project_root:
             with TmuxNvimHarness(self.repo_root, project_root) as h:
                 h.ex("StriderChat update the fixture app")
+                h.ex("StriderChatReadOnly off")
                 h.wait_until(lambda: h.current_state()["buf"] == "strider://compose", timeout=3.0)
                 h.send("C-s", pause=0.3)
                 h.wait_until(

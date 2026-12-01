@@ -3,6 +3,7 @@ local search = require("strider.search")
 local state = require("strider.state")
 local ui = require("strider.ui")
 
+local chat_stream = require("strider.rpc.chat_stream")
 local M = {}
 
 local function text_content(message)
@@ -22,25 +23,18 @@ local function text_content(message)
 	return table.concat(parts, "\n")
 end
 
-local function strip_strider_footer(text)
-	if not text then
-		return nil
-	end
-	local cleaned = text:gsub("\n?<STRIDER_STATUS>.-</STRIDER_STATUS>%s*$", "")
-	cleaned = vim.trim(cleaned)
-	return cleaned ~= "" and cleaned or text
-end
+local strip_strider_footer = require("strider.context").strip_strider_footer
 
 -- Per-request response callbacks keyed by request id. When
 -- send_command is given a callback, the id is stashed here;
 -- handle_response fires and removes it before the default path.
-local response_callbacks = {}
 
 local function handle_response(event, lane)
 	-- Fire per-request callback if one was registered.
-	local cb = event.id and response_callbacks[event.id]
+	local callbacks = state.get_session(lane).response_callbacks
+	local cb = event.id and callbacks[event.id]
 	if cb then
-		response_callbacks[event.id] = nil
+		callbacks[event.id] = nil
 		cb(event, lane)
 		return
 	end
@@ -175,6 +169,11 @@ local function handle_message_update(event, lane)
 		return
 	end
 	local session = state.get_session(lane)
+	if lane == "main" then
+		if delta.type == "thinking_delta" or delta.type == "text_delta" then ensure_stream_log(pending, lane) end
+		chat_stream.delta(session, delta, ui, event.message or delta.partial)
+		return
+	end
 	session.assistant_thinking = session.assistant_thinking or {}
 
 	if delta.type == "thinking_start" then
@@ -186,7 +185,7 @@ local function handle_message_update(event, lane)
 		local index = delta.contentIndex or 0
 		session.assistant_thinking[index] = (session.assistant_thinking[index] or "") .. (delta.delta or "")
 		ensure_stream_log(pending, lane)
-		ui.update_live_block(session.assistant_thinking[index], lane)
+		ui.update_live_block(session.assistant_thinking[index], lane, "thinking")
 		return
 	end
 	if delta.type == "thinking_end" then
@@ -295,16 +294,25 @@ end
 
 local function handle_message_end(event, lane)
 	local message = event.message
+	if message and message.role == "custom" then
+		if lane == "main" and message.customType == "strider-review-summary" and type(message.content) == "string" then
+			ui.append_block("review", message.content, lane)
+			review.confirm_forward(message.details and message.details.id)
+		end
+		return
+	end
 	local pending = state.peek_pending_request(lane)
 	local session = state.get_session(lane)
 
-	flush_all_thinking(session, pending, lane)
-	ui.finalize_live_block(nil, nil, lane)
-	session.message_text = nil
-
-	if not message or message.role ~= "assistant" then
-		return
+	if not message or message.role ~= "assistant" then return end
+	if lane == "main" then
+		chat_stream.complete(session, message, ui)
+		if message_error(message) then ui.append_block("error", message_error(message), lane) end
+	else
+		flush_all_thinking(session, pending, lane)
+		ui.finalize_live_block(nil, nil, lane)
 	end
+	session.message_text = nil
 	-- Render now, but keep the lane busy through retries and queued work.
 	-- A later tool round invalidates an earlier candidate final answer.
 	-- Failed streams may contain partial tool calls: retain their error.
@@ -312,7 +320,7 @@ local function handle_message_end(event, lane)
 	if pending then
 		pending.result_message = completed and message or nil
 	end
-	if completed then
+	if completed and lane ~= "main" then
 		render_message(message, pending, lane)
 	end
 end
@@ -324,6 +332,10 @@ local function handle_agent_settled(event, lane)
 	end
 	state.consume_pending_request(lane)
 	local session = state.get_session(lane)
+	if lane == "main" then
+		chat_stream.settled(session, ui)
+		ui.settle_chat_activity(session)
+	end
 	local message = pending.result_message or {}
 	local text = strip_strider_footer(text_content(message))
 	flush_all_thinking(session, pending, lane)
@@ -436,8 +448,8 @@ M.handle_message_update = handle_message_update
 M.handle_message_end = handle_message_end
 M.handle_agent_settled = handle_agent_settled
 
-function M.register_callback(id, callback)
-	response_callbacks[id] = callback
+function M.register_callback(id, callback, lane)
+	state.get_session(lane).response_callbacks[id] = callback
 end
 
 return M

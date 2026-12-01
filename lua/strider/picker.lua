@@ -12,7 +12,7 @@ local function to_labels(items)
 	return labels
 end
 
-local function telescope_select(title, items, on_select)
+local function telescope_select(title, items, on_select, on_cancel)
 	local ok, pickers = pcall(require, "telescope.pickers")
 	if not ok then
 		return false
@@ -55,6 +55,11 @@ local function telescope_select(title, items, on_select)
 			},
 			sorter = conf.generic_sorter({}),
 			attach_mappings = function(prompt_bufnr)
+				if on_cancel then
+					vim.api.nvim_create_autocmd("BufWipeout", {
+						buffer = prompt_bufnr, once = true, callback = vim.schedule_wrap(on_cancel),
+					})
+				end
 				actions.select_default:replace(function()
 					local selection = action_state.get_selected_entry()
 					actions.close(prompt_bufnr)
@@ -69,7 +74,7 @@ local function telescope_select(title, items, on_select)
 	return true
 end
 
-local function fzf_select(title, items, on_select)
+local function fzf_select(title, items, on_select, on_cancel)
 	local ok, fzf = pcall(require, "fzf-lua")
 	if not ok then
 		return false
@@ -83,6 +88,7 @@ local function fzf_select(title, items, on_select)
 
 	fzf.fzf_exec(labels, {
 		prompt = title .. "> ",
+		winopts = on_cancel and { on_close = vim.schedule_wrap(on_cancel) } or nil,
 		actions = {
 			["default"] = function(selected)
 				local label = selected and selected[1]
@@ -96,14 +102,14 @@ local function fzf_select(title, items, on_select)
 	return true
 end
 
-function M.select(title, items, on_select)
+function M.select(title, items, on_select, on_cancel)
 	if not items or #items == 0 then
 		return false
 	end
-	if telescope_select(title, items, on_select) then
+	if telescope_select(title, items, on_select, on_cancel) then
 		return true
 	end
-	if fzf_select(title, items, on_select) then
+	if fzf_select(title, items, on_select, on_cancel) then
 		return true
 	end
 	vim.ui.select(items, {
@@ -114,6 +120,8 @@ function M.select(title, items, on_select)
 	}, function(item)
 		if item then
 			on_select(item)
+		elseif on_cancel then
+			on_cancel()
 		end
 	end)
 	return true

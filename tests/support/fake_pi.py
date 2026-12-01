@@ -169,6 +169,12 @@ def handle_prompt(payload: dict) -> None:
     if message.startswith("/strider_chat_read_only"):
         handle_chat_read_only_command(payload, message)
         return
+    if message.startswith("/strider_review_summary "):
+        note = json.loads(message.split(" ", 1)[1])
+        emit({"type": "message_end", "message": {"role": "custom", "customType": "strider-review-summary",
+              "content": note["text"], "details": {"id": note["id"]}}})
+        emit(response_ok(req_id, "prompt"))
+        return
     record_user_message(message)
     emit(response_ok(req_id, "prompt"))
     if "__strider_attempt_write_after_readonly__" in message:
@@ -191,7 +197,7 @@ def handle_prompt(payload: dict) -> None:
         if "__strider_stream_delay__" in message:
             time.sleep(0.8)
         emit_streaming_thinking(prompt_thinking(message))
-        emit_assistant_reply(prompt_response(message))
+        emit_assistant_reply(prompt_response(message, _chat_read_only))
     else:
         emit_assistant_reply("Fake pi response")
 

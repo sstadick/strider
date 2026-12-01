@@ -511,6 +511,14 @@ function M.end_summary_confirmation()
 	return true
 end
 
+function M.confirm_forward(id)
+	local current = review_state()
+	if id and current and current.forward and id == current.forward.id and not current.summary_forwarded then
+		M.mark_summary_forwarded(current.summary)
+		ui.notify("Review summary forwarded to main chat", vim.log.levels.INFO)
+	end
+end
+
 function M.mark_summary_forwarded(summary)
 	return comments.mark_summary_forwarded(summary, review_deps())
 end

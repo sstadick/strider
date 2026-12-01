@@ -177,17 +177,17 @@ class TmuxPopupTests(unittest.TestCase):
                 h.lua("(function() vim.cmd('stopinsert'); return true end)()")
 
                 h.send("g", "R", pause=0.3)
-                h.wait_until(lambda: h.lua_bool("require('strider').chat_read_only_enabled()"), timeout=3.0)
-                self.assertIn("RO", _winbar_for_buffer(h, "strider://compose"))
-
-                h.send("g", "R", pause=0.3)
                 h.wait_until(lambda: not h.lua_bool("require('strider').chat_read_only_enabled()"), timeout=3.0)
                 self.assertNotIn("RO", _winbar_for_buffer(h, "strider://compose"))
 
-                h.lua("(function() vim.cmd('startinsert'); return true end)()")
-                h.send("C-g", "r", pause=0.3)
+                h.send("g", "R", pause=0.3)
                 h.wait_until(lambda: h.lua_bool("require('strider').chat_read_only_enabled()"), timeout=3.0)
                 self.assertIn("RO", _winbar_for_buffer(h, "strider://compose"))
+
+                h.lua("(function() vim.cmd('startinsert'); return true end)()")
+                h.send("C-g", "r", pause=0.3)
+                h.wait_until(lambda: not h.lua_bool("require('strider').chat_read_only_enabled()"), timeout=3.0)
+                self.assertNotIn("RO", _winbar_for_buffer(h, "strider://compose"))
 
     def test_compose_ctrl_v_inserts_image_marker(self) -> None:
         with FixtureProject(self.project_root) as project_root:
@@ -307,6 +307,7 @@ class TmuxPopupTests(unittest.TestCase):
         with FixtureProject(self.project_root) as project_root:
             with TmuxNvimHarness(self.repo_root, project_root) as h:
                 h.ex("StriderChat add a banner")
+                h.ex("StriderChatReadOnly off")
                 h.wait_until(
                     lambda: h.current_state()["buf"] == "strider://compose",
                     timeout=3.0,
@@ -357,7 +358,7 @@ class TmuxPopupTests(unittest.TestCase):
                     "  local buf = vim.fn.bufnr('strider://log'); "
                     "  local ns = vim.api.nvim_create_namespace('strider-log'); "
                     "  for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do "
-                    "    if mark[4] and mark[4].hl_group == 'StriderLogSteer' then return true end "
+                    "    if mark[4] and mark[4].sign_hl_group == 'StriderLogSteer' and mark[4].sign_text:find('»', 1, true) then return true end "
                     "  end; "
                     "  return false "
                     "end)()"
@@ -536,6 +537,7 @@ class TmuxPopupTests(unittest.TestCase):
                 h.ex("normal! 2G")
 
                 h.ex("StriderChat update the fixture app")
+                h.ex("StriderChatReadOnly off")
                 h.wait_until(
                     lambda: h.current_state()["buf"] == "strider://compose",
                     timeout=3.0,

@@ -11,7 +11,6 @@ M.groups = {
 	log_followup = "StriderLogFollowup",
 	log_tool = "StriderLogTool",
 	log_thinking = "StriderLogThinking",
-	log_rule = "StriderLogRule",
 	log_error = "StriderLogError",
 	log_path = "StriderLogPath",
 	log_muted = "StriderLogMuted",
@@ -86,7 +85,7 @@ local function theme_user_log_bg()
 	for _, item in ipairs(candidates) do
 		local accent = hl_attr(item[1], item[2])
 		if accent and accent ~= base then
-			return blend_to_hex(base, accent, 0.10)
+			return blend_to_hex(base, accent, 0.35)
 		end
 	end
 end
@@ -105,13 +104,12 @@ local function install_compose_groups()
 end
 
 local function install_log_label_groups()
-	set(G.log_assistant, { fg = "#73C991", bold = true })
+	set(G.log_assistant, { link = "Comment" })
 	set(G.log_user, { fg = "#7BB5FF", bold = true })
 	set(G.log_steer, { fg = "#D7BA7D", bold = true })
 	set(G.log_followup, { fg = "#C586C0", bold = true })
 	set(G.log_tool, { link = "Normal" })
-	set(G.log_thinking, { fg = "#6B7280", italic = true })
-	set(G.log_rule, { link = "NonText" })
+	set(G.log_thinking, { link = "Comment" })
 	set(G.log_error, { fg = "#F14C4C", bold = true })
 	set(G.log_path, { fg = "#7BB5FF" })
 	set(G.log_muted, { link = "NonText" })

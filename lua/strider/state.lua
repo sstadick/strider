@@ -30,6 +30,7 @@ end
 
 local defaults = {
 	auto_jump = true,
+	rex_status = true,
 	extension_path = nil,
 	log_buffer_name = "strider://log",
 	log_max_lines = 5000,
@@ -154,6 +155,7 @@ function M.setup(opts)
 		next_config.pi_cmd = { next_config.pi_cmd }
 	end
 	M.config = next_config
+	if opts and opts.rex_status == false and package.loaded["strider.rex"] then require("strider.rex").clear() end
 end
 
 function M.get_config()

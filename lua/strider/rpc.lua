@@ -1,3 +1,4 @@
+local chat_session = require("strider.chat_session")
 local extension_ui = require("strider.rpc.extension_ui")
 local messages = require("strider.rpc.messages")
 local tool_events = require("strider.rpc.tool_events")
@@ -66,7 +67,7 @@ end
 
 -- Send an extension_ui_response back to pi. Payload merges an id + any
 -- response-specific fields (value / cancelled / confirmed).
-local function send_ui_response(id, payload, lane)
+function M.send_ui_response(id, payload, lane)
 	local session = state.get_session(lane)
 	if not session or not session.job_id then
 		return false
@@ -79,6 +80,7 @@ local function send_ui_response(id, payload, lane)
 		return false
 	end
 	vim.fn.chansend(session.job_id, encoded .. "\n")
+	require("strider.rex").answered(lane, id)
 	return true
 end
 
@@ -107,12 +109,16 @@ local function dispatch(event, lane)
 		tool_events.handle_tool_start(event, lane)
 		return
 	end
+	if event.type == "tool_execution_update" and lane == "main" then
+		ui.update_chat_tool(event, false)
+		return
+	end
 	if event.type == "tool_execution_end" then
 		tool_events.handle_tool_end(event, lane)
 		return
 	end
 	if event.type == "extension_ui_request" then
-		extension_ui.handle(event, lane, send_ui_response)
+		extension_ui.handle(event, lane, M.send_ui_response)
 	end
 end
 
@@ -144,6 +150,15 @@ local function split_lines(data, tail)
 	return reuse_lines, current, count
 end
 
+local function schedule_for_worker(session, lane, fn)
+	local job = session.last_job_id
+	vim.schedule(function()
+		if state.get_session(lane) == session and session.last_job_id == job then
+			fn()
+		end
+	end)
+end
+
 local function consume_json(session, data, tail_key, lane)
 	local lines, new_tail, line_count = split_lines(data, session[tail_key])
 	session[tail_key] = new_tail
@@ -165,7 +180,7 @@ local function consume_json(session, data, tail_key, lane)
 		for i = 1, line_count do
 			reuse_lines[i] = nil
 		end
-		vim.schedule(function()
+		schedule_for_worker(session, lane, function()
 			for i = 1, #snapshot do
 				dispatch(snapshot[i], lane)
 			end
@@ -188,7 +203,7 @@ local function consume_text(session, data, tail_key, lane)
 		snapshot[i] = lines[i]
 		lines[i] = nil
 	end
-	vim.schedule(function()
+	schedule_for_worker(session, lane, function()
 		for i = 1, #snapshot do
 			ui.append({ "[stderr] " .. snapshot[i] }, lane)
 		end
@@ -202,32 +217,55 @@ function M.start(arg1, arg2)
 		return true
 	end
 
-	local job_id = vim.fn.jobstart(M.command_list(lane), {
+	local cmd = M.command_list(lane)
+	local keep_log = session.last_job_id == nil and session.log_buf ~= nil
+	if lane == "main" then
+		chat_session.prepare(session, cmd)
+	end
+	local started, job_id = pcall(vim.fn.jobstart, cmd, {
+		env = { STRIDER_LANE = lane },
 		cwd = cwd,
-		on_exit = function()
+		on_exit = function(id)
+			if session.job_id ~= id then
+				return
+			end
+			chat_session.release(session)
+			require("strider.rex").close(lane, true)
 			session.job_id = nil
 			vim.schedule(function()
 				ui.notify("Strider backend exited", vim.log.levels.WARN)
 			end)
 		end,
-		on_stderr = function(_, data)
-			consume_text(session, data, "stderr_tail", lane)
+		on_stderr = function(id, data)
+			if session.last_job_id == id then
+				consume_text(session, data, "stderr_tail", lane)
+			end
 		end,
-		on_stdout = function(_, data)
-			consume_json(session, data, "stdout_tail", lane)
+		on_stdout = function(id, data)
+			if session.last_job_id == id then
+				consume_json(session, data, "stdout_tail", lane)
+			end
 		end,
 	})
 
-	if job_id <= 0 then
-		ui.notify("Failed to start pi in RPC mode", vim.log.levels.ERROR)
+	if not started or job_id <= 0 then
+		chat_session.release(session)
+		ui.notify("Failed to start pi in RPC mode: " .. tostring(job_id), vim.log.levels.ERROR)
 		return false
 	end
 
 	session.job_id = job_id
+	require("strider.rex").open(lane)
+	session.last_job_id = job_id
+	session.stdout_tail, session.stderr_tail = "", ""
 	if lane == "main" and state.get_config().open_log_on_start then
 		ui.open_log({ preserve_focus = true }, lane)
 	end
 	ui.append({ "[strider] backend started", "" }, lane)
+	if lane == "main" and session.log_buf then
+		session.history_start = keep_log and 0 or vim.api.nvim_buf_line_count(session.log_buf)
+		session.history_pin = not keep_log and session.last_user_message or nil
+	end
 	return true
 end
 
@@ -236,7 +274,10 @@ function M.stop(lane)
 	if not session or not session.job_id then
 		return
 	end
+	require("strider.rex").close(state.normalize_lane(lane))
 	vim.fn.jobstop(session.job_id)
+	session.last_job_id = false
+	chat_session.release(session)
 	session.job_id = nil
 end
 
@@ -264,7 +305,7 @@ local function send_prompt_payload(lane, message, callback)
 
 	local req_id = state.next_request_id(lane)
 	if callback then
-		messages.register_callback(req_id, callback)
+		messages.register_callback(req_id, callback, lane)
 	end
 	local payload = {
 		id = req_id,
@@ -336,7 +377,7 @@ function M.send_command(cmd_type, extra, lane, callback)
 		type = cmd_type,
 	})
 	if callback then
-		messages.register_callback(req_id, callback)
+		messages.register_callback(req_id, callback, lane)
 	end
 	vim.fn.chansend(session.job_id, vim.json.encode(payload) .. "\n")
 	return true

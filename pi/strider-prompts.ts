@@ -75,10 +75,26 @@ export function searchPrompt(request: string): string {
 	return requestPrompt("Search", request, SEARCH_RULES);
 }
 
-export function promptPrompt(request: string): string {
-	return requestPrompt("Prompt", request);
+const readOnlyPrefix = [
+	"Read-only chat mode is enabled.",
+	"Do not create, edit, delete, rename, move, format, or otherwise modify files or project state.",
+	"Do not run commands that mutate the working tree or project state.",
+	"You may inspect files, run read-only commands, explain findings, and propose changes, but do not apply them.",
+	"If changes are required, describe them and ask the user to disable Strider chat read-only mode.",
+	"", "User request:", "",
+].join("\n");
+
+export function promptPrompt(request: string, readOnly = false): string {
+	return requestPrompt("Prompt", (readOnly ? readOnlyPrefix : "") + request);
 }
 
 export function patchPrompt(request: string): string {
 	return requestPrompt("Patch", request, PATCH_RULES);
+}
+
+export function displayUserMessage(text: string): string {
+	const wrapper = "Prompt request: ";
+	if (!text.startsWith(wrapper)) return text;
+	const request = text.slice(wrapper.length);
+	return request.startsWith(readOnlyPrefix) ? request.slice(readOnlyPrefix.length) : request;
 }

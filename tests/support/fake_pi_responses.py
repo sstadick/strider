@@ -120,10 +120,7 @@ def prompt_thinking(_message: str) -> str:
     return "Checking the relevant files first, then making the smallest useful edit before summarizing the change."
 
 
-def prompt_response(message: str) -> str:
-    if "Read-only chat mode is enabled." in message:
-        return "Read-only prompt received. Edit/write tools are blocked; no changes were made."
-
+def prompt_response(message: str, read_only: bool) -> str:
     if "compact tool output" in message.lower():
         emit_tool_output("grep", {"pattern": "fixture", "path": "src"}, "# heading-like output\nsrc/App.tsx:1:export function App() {")
         return "Finished compact tool output pass."
@@ -141,6 +138,9 @@ def prompt_response(message: str) -> str:
         emit_tool_output("find", {"pattern": "*.lua", "path": "lua/strider", "limit": 3}, "lua/strider/rpc.lua\nlua/strider/ui.lua")
         emit_tool_output("ls", {"path": "lua/strider", "limit": 2}, "rpc.lua\nui.lua")
         return "Finished tool argument header pass."
+
+    if read_only:
+        return "Read-only prompt received. Edit/write tools are blocked; no changes were made."
 
     if project_has("src/App.tsx"):
         path = Path.cwd() / "src" / "App.tsx"

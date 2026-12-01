@@ -69,7 +69,9 @@ the original range or the diff. Gaps are auto-filled or surfaced as
    comments are unresolved, Strider sends a final `/review` in the background
    that feeds the comments back to the agent for summary/follow-up. The final
    summary renders in the review pane, then opens an editable confirmation
-   popup; submitting it forwards the summary into the main chat transcript.
+   popup. Submitting saves the edited summary and unresolved comments in the
+   main Pi conversation. The next chat turn can use them, and they reappear
+   when you reopen the project. Forwarding itself makes no model request.
    If the popup is dismissed, `:StriderReviewSummary` reopens it.
 
 ## Tools (extension)

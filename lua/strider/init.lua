@@ -23,25 +23,11 @@ local REVIEW_MAIN_CONTEXT_LIMIT = 20000
 local build_review_start_prompt
 local main_chat_review_context
 
--- Cached CWD + hrtime to short-circuit ensure_backend's per-lane cwd check.
--- CWD changes are user-initiated and rare; avoid calling getcwd() + comparing
--- every lane's session on every send().
-local cached_cwd = nil
-local cached_cwd_ns = 0
-local CWD_CACHE_NS = 500e6 -- 500ms in nanoseconds
 local trimmed = context.trimmed
 local range_from_opts = context.range_from_opts
 local read_excerpt = context.read_excerpt
 
-local function current_cwd()
-	local now = vim.uv.hrtime()
-	if cached_cwd and (now - cached_cwd_ns) < CWD_CACHE_NS then
-		return cached_cwd
-	end
-	cached_cwd = vim.fn.getcwd()
-	cached_cwd_ns = now
-	return cached_cwd
-end
+local current_cwd = vim.fn.getcwd
 
 local function ensure_backend(lane)
 	lane = state.normalize_lane(lane)
@@ -74,7 +60,7 @@ local function activity_title(operation)
 end
 
 local function activity_target(operation, lane)
-	if operation == "q" and state.normalize_lane(lane) == Q_LANE then
+	if operation == "q" then
 		return "q"
 	end
 	if
@@ -103,21 +89,9 @@ local function lane_title(lane)
 	return "Strider chat"
 end
 
-local CHAT_READ_ONLY_INSTRUCTIONS = table.concat({
-	"Read-only chat mode is enabled.",
-	"Do not create, edit, delete, rename, move, format, or otherwise modify files or project state.",
-	"Do not run commands that mutate the working tree or project state.",
-	"You may inspect files, run read-only commands, explain findings, and propose changes, but do not apply them.",
-	"If changes are required, describe them and ask the user to disable Strider chat read-only mode.",
-}, "\n")
-
 local function chat_read_only_enabled()
 	local session = state.get_session(MAIN_LANE)
 	return session and session.chat_read_only == true
-end
-
-local function read_only_chat_prompt(text)
-	return string.format("/prompt %s\n\nUser request:\n%s", CHAT_READ_ONLY_INSTRUCTIONS, text)
 end
 
 local function sync_chat_read_only_to_pi()
@@ -225,25 +199,14 @@ local function send_review_prompt(prompt, label, opts)
 	})
 end
 
-local function append_review_summary_to_main(summary)
-	if not summary or summary == "" then
-		return false
+local function review_note(summary)
+	local lines = { "Review summary", "", summary }
+	local comments = review.pending_comment_lines()
+	if comments and #comments > 0 then
+		vim.list_extend(lines, { "", "Review comments", "" })
+		vim.list_extend(lines, comments)
 	end
-	ensure_session(MAIN_LANE)
-	local lines = {
-		"Review summary",
-		"",
-		summary,
-	}
-	local comment_lines = review.pending_comment_lines()
-	if comment_lines and #comment_lines > 0 then
-		table.insert(lines, "")
-		table.insert(lines, "Review comments")
-		table.insert(lines, "")
-		vim.list_extend(lines, comment_lines)
-	end
-	ui.append_block("assistant", table.concat(lines, "\n"), MAIN_LANE)
-	return true
+	return table.concat(lines, "\n")
 end
 
 function M.forward_review_summary(summary)
@@ -252,12 +215,22 @@ function M.forward_review_summary(summary)
 		ui.notify("Review summary cannot be empty", vim.log.levels.WARN)
 		return false
 	end
-	local forwarded = append_review_summary_to_main(summary)
-	if forwarded then
-		review.mark_summary_forwarded(summary)
-		ui.notify("Review summary forwarded to main chat", vim.log.levels.INFO)
+	local session = state.get_session(REVIEW_LANE)
+	local current = session and session.review
+	if not current or current.summary_forwarded or warn_if_lane_busy(MAIN_LANE) or not ensure_backend(MAIN_LANE) then
+		return false
 	end
-	return forwarded
+	current.summary = summary
+	local text = review_note(summary)
+	if not current.forward or current.forward.text ~= text then
+		current.forward = { id = string.format("%d-%s", vim.fn.getpid(), vim.uv.hrtime()), text = text }
+	end
+	local data = vim.json.encode(current.forward)
+	return rpc.send_command("prompt", { message = "/strider_review_summary " .. data }, MAIN_LANE, function(event)
+		if not event.success then
+			ui.notify(event.error or "Could not forward review summary", vim.log.levels.ERROR)
+		end
+	end)
 end
 
 local summary_editor_name = "strider://review-summary"
@@ -282,6 +255,7 @@ local function open_review_summary_editor(summary)
 		local forwarded = M.forward_review_summary(text)
 		if forwarded then
 			summary_editor_open = false
+			review.end_summary_confirmation()
 		end
 		return forwarded
 	end, {
@@ -512,6 +486,10 @@ end
 
 function M.status()
 	ui.show_status(status.lines())
+end
+
+function M.transcript()
+	if ensure_backend(MAIN_LANE) then require("strider.ui.transcript").request() end
 end
 
 -- Cycle the pi thinking level (same semantics as pi's own shift-tab).
@@ -758,11 +736,7 @@ local function dispatch_prompt(text)
 			return
 		end
 		if is_prompt_slash(text) then
-			local command = text
-			if name == "prompt" and chat_read_only_enabled() then
-				command = read_only_chat_prompt(rest ~= "" and rest or text)
-			end
-			send(command, text, { operation = "prompt", open_log = true })
+			send(text, text, { operation = "prompt", open_log = true })
 		else
 			-- Pi built-in or extension command (e.g. /models).
 			-- Still needs a pending request so streamed response events
@@ -771,8 +745,7 @@ local function dispatch_prompt(text)
 		end
 		return
 	end
-	local command = chat_read_only_enabled() and read_only_chat_prompt(text) or ("/prompt " .. text)
-	send(command, text, { operation = "prompt", open_log = true })
+	send("/prompt " .. text, text, { operation = "prompt", open_log = true })
 end
 
 -- Send a user message from the compose buffer. If a request is already
@@ -783,38 +756,6 @@ end
 -- entrypoint) before its own definition further down, so it is
 -- forward-declared here.
 local dispatch_compose
-
--- Send a clarify reply back through the RPC extension_ui_response
--- channel. Mirrors the shape rpc.lua's send_ui_response uses but lives
--- here so we don't have to expose that helper — we just write the JSON
--- to the same channel via the rpc module.
-local function reply_to_clarify(pending, text)
-	local session = state.get_session(MAIN_LANE)
-	if not session or not session.job_id then
-		return false
-	end
-	local body = { type = "extension_ui_response", id = pending.id, value = text }
-	local ok, encoded = pcall(vim.json.encode, body)
-	if not ok then
-		return false
-	end
-	vim.fn.chansend(session.job_id, encoded .. "\n")
-	return true
-end
-
-local function cancel_clarify(pending)
-	local session = state.get_session(MAIN_LANE)
-	if not session or not session.job_id then
-		return false
-	end
-	local body = { type = "extension_ui_response", id = pending.id, cancelled = true }
-	local ok, encoded = pcall(vim.json.encode, body)
-	if not ok then
-		return false
-	end
-	vim.fn.chansend(session.job_id, encoded .. "\n")
-	return true
-end
 
 -- Open the compose surfaces so the user can answer a clarify. The
 -- compose buffer's send callback is the standard dispatch_compose,
@@ -840,7 +781,7 @@ function M.cancel_pending_clarify_if_any()
 	state.set_status("strider-clarify", nil, MAIN_LANE)
 	ui.refresh_compose_winbar(MAIN_LANE)
 	ui.refresh_compose_hint()
-	cancel_clarify(pending)
+	rpc.send_ui_response(pending.id, { cancelled = true }, MAIN_LANE)
 	if pending.kind == "plan_proposal" then
 		ui.append({ "[strider] plan proposal rejected" }, MAIN_LANE)
 	else
@@ -869,7 +810,7 @@ function dispatch_compose(text)
 		ui.refresh_compose_winbar(MAIN_LANE)
 		ui.refresh_compose_hint()
 		ui.append_block("user", text, MAIN_LANE)
-		if not reply_to_clarify(pending_clarify, text) then
+		if not rpc.send_ui_response(pending_clarify.id, { value = text }, MAIN_LANE) then
 			ui.notify("Failed to send clarify reply", vim.log.levels.ERROR)
 			return false
 		end
@@ -926,7 +867,8 @@ function M.chat(prompt, opts)
 	local range = range_from_opts(opts)
 	local prefill = chat_prefill(prompt, range)
 
-	if prefill == "" and ui.chat_is_visible() then
+	local main = state.get_session(MAIN_LANE)
+	if prefill == "" and main and main.cwd == current_cwd() and ui.chat_is_visible() then
 		ui.hide_chat()
 		return
 	end
@@ -1231,11 +1173,14 @@ function M.q_followup(prompt, card_id)
 	if prompt == "" then
 		return false
 	end
-	local card = ui.get_flow_card(card_id, Q_LANE)
-	local worker_lane = card and card.worker_lane or Q_LANE
+	local card = ui.get_q_card(card_id, Q_LANE)
+	if not card then
+		return false
+	end
+	local worker_lane = card.worker_lane or Q_LANE
 	return dispatch_q(prompt, nil, {
-		card_id = card_id,
-		model_label = card and card.model_label,
+		card_id = card.id,
+		model_label = card.model_label,
 		user_label = "followup",
 		worker_lane = worker_lane,
 	})
@@ -1402,23 +1347,9 @@ function M.flow_log()
 	toggle_lane_log(FLOW_LANE)
 end
 
-local function latest_q_worker_lane()
-	local session = state.get_session(Q_LANE)
-	local latest = nil
-	for _, card in ipairs(session and session.flow_cards or {}) do
-		if
-			card.kind == "q"
-			and not card.dismissed
-			and (not latest or (card.started_at or 0) > (latest.started_at or 0))
-		then
-			latest = card
-		end
-	end
-	return latest and latest.worker_lane or Q_LANE
-end
-
 function M.q_log()
-	toggle_lane_log(latest_q_worker_lane())
+	local latest = ui.get_q_card(nil, Q_LANE)
+	toggle_lane_log(latest and latest.worker_lane or Q_LANE)
 end
 
 function M.patch_log()

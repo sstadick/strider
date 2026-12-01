@@ -1,5 +1,6 @@
 """No-model regression tests for pi's message-versus-run completion boundaries."""
 import json
+import os
 import subprocess
 import tempfile
 import textwrap
@@ -21,7 +22,8 @@ class RpcLifecycleTests(unittest.TestCase):
             path.write_text(script)
             result = subprocess.run(
                 ["nvim", "--headless", "-u", "NONE", "-l", str(path)],
-                cwd=directory, capture_output=True, text=True, timeout=10,
+                cwd=directory, env={**os.environ, "XDG_STATE_HOME": directory},
+                capture_output=True, text=True, timeout=10,
             )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("PASS", result.stdout + result.stderr)

@@ -1,4 +1,6 @@
 import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
+import { registerReviewSummary } from "./review-summary.js";
+import { publishChatHistory, registerTranscript } from "./chat-history.js";
 import { CHAT_READ_ONLY_COMMAND, isWriteTool, parseChatReadOnlyArg, readOnlyGuard, type OperationKind } from "./readonly-guard.js";
 import { browseSessions, resumeSession, sessionIdentity } from "./session-switching.js";
 import { registerStriderTools } from "./strider-tools.js";
@@ -199,9 +201,20 @@ export default function (pi: ExtensionAPI) {
 		// on by startOperation when a command that needs them runs.
 		applyOperationTools(ctx, undefined);
 		updateWidget(ctx);
+		publishChatHistory(event.reason, ctx);
 		if (event.reason === "new" || event.reason === "fork" || event.reason === "resume") {
 			ctx.ui.setStatus("strider-session", event.reason);
 		}
+	});
+
+	pi.on("session_tree", (event, ctx) => {
+		if (process.env.STRIDER_LANE !== "main") return;
+		// Pi reopens at the last appended entry. A plain tree jump changes only
+		// its in-memory leaf, so anchor that position without adding model input.
+		if (event.newLeafId !== ctx.sessionManager.getEntries().at(-1)?.id) {
+			pi.appendEntry("strider-branch-position", {});
+		}
+		publishChatHistory("tree", ctx);
 	});
 
 	pi.on("tool_call", async (event: any, ctx: any) => {
@@ -238,6 +251,8 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	registerStriderTools(pi, () => state);
+	registerReviewSummary(pi);
+	registerTranscript(pi);
 
 	pi.registerCommand(CHAT_READ_ONLY_COMMAND, {
 		description: "Mirror Strider chat read-only mode into the pi extension",
@@ -296,7 +311,7 @@ export default function (pi: ExtensionAPI) {
 				ctx.ui.notify("Usage: /prompt <request>", "warning");
 				return;
 			}
-			sendOperationMessage("prompt", ctx, promptPrompt(request));
+			sendOperationMessage("prompt", ctx, promptPrompt(request, state.chatReadOnly));
 		},
 	});
 

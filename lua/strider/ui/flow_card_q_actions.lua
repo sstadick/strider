@@ -1,6 +1,19 @@
 local M = {}
 
 function M.attach(api, ctx)
+	function api.get_q_card(id, lane)
+		local session = ctx.state.get_session(ctx.normalize_lane(lane))
+		if not session then
+			return nil
+		end
+		if not id then
+			return ctx.latest_card(session, "q")
+		end
+		local card = ctx.card_by_id(session, id)
+		if card and card.kind == "q" and not card.dismissed then
+			return card
+		end
+	end
 	local function q_card_count(session)
 		local count = 0
 		for _, card in ipairs(ctx.ensure_card_state(session)) do
@@ -36,10 +49,7 @@ function M.attach(api, ctx)
 			model_label = opts.model_label,
 			worker_lane = opts.worker_lane,
 		}, lane)
-		local card = ctx.card_by_id(session, id)
-		session.q_answer_card_id = id
-		ctx.sync_legacy_q(session, card)
-		return card
+		return ctx.card_by_id(session, id)
 	end
 	local function ensure_q_card(prompt, lane, opts)
 		opts = opts or {}
@@ -48,9 +58,9 @@ function M.attach(api, ctx)
 		if not session then
 			return nil
 		end
-		local card = opts.card_id and ctx.card_by_id(session, opts.card_id) or nil
-		if not card and not opts.new then
-			card = ctx.card_by_id(session, session.q_answer_card_id)
+		local card = not opts.new and api.get_q_card(opts.card_id, lane)
+		if opts.card_id and not card then
+			return nil
 		end
 		if not card then
 			return create_q_card(prompt, lane, session, opts)
@@ -61,24 +71,8 @@ function M.attach(api, ctx)
 		if opts.model_label then
 			card.model_label = opts.model_label
 		end
-		session.q_answer_card_id = card.id
 		start_q_turn(card, prompt, opts)
-		ctx.sync_legacy_q(session, card)
 		return card
-	end
-	function api.ensure_q_answer_buffer(lane)
-		lane = ctx.normalize_lane(lane)
-		local session = ctx.state.get_session(lane)
-		if not session then
-			return nil
-		end
-		local card = ctx.card_by_id(session, session.q_answer_card_id) or ensure_q_card(session.q_answer_prompt, lane)
-		if not card then
-			return nil
-		end
-		local buf = ctx.ensure_card_buffer(card, lane)
-		ctx.sync_legacy_q(session, card)
-		return buf
 	end
 	function api.create_q_answer(prompt, lane, opts)
 		ctx.ensure_autocmds()
@@ -117,7 +111,7 @@ function M.attach(api, ctx)
 		if not session then
 			return nil
 		end
-		local card = ctx.card_by_id(session, id) or ctx.latest_card(session, "q")
+		local card = api.get_q_card(id, lane)
 		if not card then
 			return nil
 		end
@@ -140,22 +134,18 @@ function M.attach(api, ctx)
 		pcall(vim.api.nvim_win_set_cursor, win, { 1, 0 })
 		return win
 	end
-	local function q_card_for_update(session, card_id)
-		return ctx.card_by_id(session, card_id) or ctx.card_by_id(session, session.q_answer_card_id)
-	end
 	function api.update_q_answer(text, lane, card_id)
 		lane = ctx.normalize_lane(lane)
 		local session = ctx.state.get_session(lane)
 		if not session then
 			return
 		end
-		local card = q_card_for_update(session, card_id)
+		local card = api.get_q_card(card_id, lane)
 		if not card then
 			return
 		end
 		ctx.q_cards.update_turn(card, text)
 		ctx.render_card(session, card)
-		ctx.sync_legacy_q(session, card)
 		api.reflow(lane)
 	end
 	function api.finish_q_answer(text, status, lane, card_id)
@@ -164,13 +154,12 @@ function M.attach(api, ctx)
 		if not session then
 			return
 		end
-		local card = q_card_for_update(session, card_id)
+		local card = api.get_q_card(card_id, lane)
 		if not card then
 			return
 		end
 		ctx.q_cards.finish_turn(card, text, status or "success")
 		ctx.render_card(session, card)
-		ctx.sync_legacy_q(session, card)
 		api.reflow(lane)
 	end
 	function api.refresh_q_answer_winbar(lane)

@@ -166,9 +166,13 @@ versus a steer for an in-flight turn.
   comments, and touched-file
   navigation. Prompt markers distinguish normal prompts (`›`), steers (`»`),
   and Q follow-ups (`↳`).
-- Useful transcript rendering: edit tools show inline diff rows; read/write
-  output keeps syntax-highlighted code fences; command/search output uses
-  compact rows that do not accidentally render as markdown.
+- Main chat folds finished thinking and groups file reads and searches. Failed
+  commands keep their diagnostic visible. Use `za` to expand a group, Enter on
+  a result to inspect it, and `:StriderTranscript` to search the active branch.
+- A turn's edits share a file summary. Expand a file to inspect its hunks,
+  jump into code with Enter or `gf`, and return with `:StriderBack`.
+- In a Rex terminal, Strider reports work, questions, approvals and completion
+  to the tab and session picker. [Rex setup](docs/usage.md#rex-status)
 - pi controls in compose: `/models`, `/tree`, `/thinking`, `/compact`, `/new`,
   `/fork`, `/export`, `/sessions`, `/resume`, and `/switch_session`; raw RPC
   commands like `/compact` show `Working` in the compose/log winbars until pi
@@ -312,7 +316,12 @@ vim.keymap.set("n", "<leader>sh", ":StriderSessions<CR>")
 
 ## Session storage
 
-Strider uses pi's existing JSONL session files. To keep sessions repo-local,
+Opening `:StriderChat` in the same working directory continues your last main
+chat and shows its questions and answers. Use `:StriderSessions` to pick an
+older conversation (including one from before this update), or type `/new` in
+compose for a fresh chat. Side questions and reviews keep their own sessions.
+
+Pi stores the conversation in its existing JSONL session files. To keep sessions repo-local,
 add a pi project settings file:
 
 ```json

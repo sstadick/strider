@@ -1,5 +1,3 @@
-local ui = require("strider.ui")
-
 local M = {}
 
 local function quoted(value)
@@ -50,7 +48,7 @@ local function ls_args(args)
 	return args.path .. option_summary(args.limit and ("limit " .. args.limit))
 end
 
-local function format_tool_args(tool_name, args)
+function M.format_tool_args(tool_name, args)
 	if not args then
 		return nil
 	end
@@ -92,11 +90,13 @@ local summary_verbs = {
 }
 
 local function append_tool_summary(tool_name, summary, lane)
+	local ui = require("strider.ui")
 	local verb = summary_verbs[tool_name] or "Explored"
 	ui.append({ "• " .. verb, string.format("  └ %s %s", tool_name, summary) }, lane)
 end
 
 function M.append_tool(tool_name, args, lane)
+	local ui = require("strider.ui")
 	if tool_name == "strider_vim" then
 		local raw_intent = args and args.intent
 		local intent = type(raw_intent) == "string" and vim.trim(raw_intent) or ""
@@ -104,7 +104,7 @@ function M.append_tool(tool_name, args, lane)
 		return
 	end
 
-	local summary = summary_tools[tool_name] and format_tool_args(tool_name, args)
+	local summary = summary_tools[tool_name] and M.format_tool_args(tool_name, args)
 	if summary then
 		append_tool_summary(tool_name, summary, lane)
 		return
@@ -129,7 +129,7 @@ function M.append_tool(tool_name, args, lane)
 		return
 	end
 
-	summary = format_tool_args(tool_name, args)
+	summary = M.format_tool_args(tool_name, args)
 	if summary then
 		append_tool_summary(tool_name, summary, lane)
 		return

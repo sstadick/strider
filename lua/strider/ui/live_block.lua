@@ -2,6 +2,12 @@ local state = require("strider.state")
 
 local M = {}
 
+local anchors = vim.api.nvim_create_namespace("strider-stream-position")
+local function start_row(lb)
+	local pos = vim.api.nvim_buf_get_extmark_by_id(lb.buf, anchors, lb.anchor, {})
+	return pos[1] or vim.api.nvim_buf_line_count(lb.buf)
+end
+
 local THROTTLE_MS = 50
 
 local function normalize_lane(lane)
@@ -12,14 +18,13 @@ local function create(lane, ensure_log_buffer)
 	local buf = ensure_log_buffer(lane)
 	return {
 		buf = buf,
-		start_row = vim.api.nvim_buf_line_count(buf),
-		lines_in_buffer = 0,
+		anchor = vim.api.nvim_buf_set_extmark(buf, anchors, vim.api.nvim_buf_line_count(buf), 0, { right_gravity = false }),
 		pending_text = nil,
 		flush_pending = false,
 	}
 end
 
-function M.start(lane, deps)
+function M.start(lane, deps, kind)
 	lane = normalize_lane(lane)
 	local session = state.get_session(lane)
 	if not session then
@@ -29,6 +34,9 @@ function M.start(lane, deps)
 		deps.finalize(nil, nil, lane)
 	end
 	session.live_block = create(lane, deps.ensure_log_buffer)
+	if lane == "main" and kind == "thinking" and session.activity then
+		session.live_block.thought_group = session.activity.last
+	end
 end
 
 function M.ensure(lane, deps)
@@ -40,44 +48,23 @@ function M.ensure(lane, deps)
 	session.live_block = create(lane, deps.ensure_log_buffer)
 end
 
-local function flush(lb, scroll)
+local function flush(lb, scroll, final)
 	local text = lb.pending_text
-	lb.pending_text = nil
-	lb.flush_pending = false
-	if not text or not vim.api.nvim_buf_is_valid(lb.buf) then
-		return
-	end
-
+	lb.pending_text, lb.flush_pending = nil, false
+	if not text or not vim.api.nvim_buf_is_valid(lb.buf) then return end
 	local lines = vim.split(text, "\n", { plain = true })
-	while #lines > 1 and lines[#lines] == "" do
-		table.remove(lines)
+	while #lines > 1 and lines[#lines] == "" do table.remove(lines) end
+	if final then lines[#lines + 1] = "" end
+	local start = start_row(lb)
+	local old = lb.rows or {}
+	local first = 1
+	while first <= #old and first <= #lines and old[first] == lines[first] do first = first + 1 end
+	if first <= #old or first <= #lines then
+		vim.api.nvim_buf_set_lines(lb.buf, start + first - 1, start + #old, false, vim.list_slice(lines, first))
 	end
-	if #lines == 0 then
-		return
-	end
-
-	local old_count = lb.lines_in_buffer
-	local new_count = #lines
-	if new_count > old_count and old_count > 0 then
-		vim.api.nvim_buf_set_lines(
-			lb.buf,
-			lb.start_row + old_count - 1,
-			lb.start_row + old_count,
-			false,
-			{ lines[old_count] }
-		)
-		if new_count > old_count then
-			local tail = {}
-			for i = old_count + 1, new_count do
-				tail[#tail + 1] = lines[i]
-			end
-			vim.api.nvim_buf_set_lines(lb.buf, lb.start_row + old_count, lb.start_row + old_count, false, tail)
-		end
-	else
-		vim.api.nvim_buf_set_lines(lb.buf, lb.start_row, lb.start_row + old_count, false, lines)
-	end
-
-	lb.lines_in_buffer = new_count
+	lb.anchor = vim.api.nvim_buf_set_extmark(lb.buf, anchors, start, 0, { id = lb.anchor, right_gravity = true })
+	if lb.mark then lb.mark_id = lb.mark(lb.buf, start, lb.mark_id) end
+	lb.rows = lines
 	scroll(lb.buf)
 end
 
@@ -88,6 +75,7 @@ function M.update(full_text, lane, deps)
 	if not lb or not vim.api.nvim_buf_is_valid(lb.buf) then
 		return
 	end
+	lb.mark = deps.mark
 	lb.pending_text = full_text
 	if lb.flush_pending then
 		return
@@ -109,12 +97,20 @@ function M.finalize(label, text, lane, deps)
 	end
 	local lb = session.live_block
 	session.live_block = nil
-	if lb then
-		if lb.pending_text then
-			flush(lb, deps.scroll)
+	if lb and vim.api.nvim_buf_is_valid(lb.buf) then
+		if lane == "main" and label == "assistant" and text and vim.trim(text) ~= "" then
+			lb.mark, lb.pending_text = deps.mark, text
+			flush(lb, deps.scroll, true)
+			vim.api.nvim_buf_del_extmark(lb.buf, anchors, lb.anchor)
+			return
 		end
-		if vim.api.nvim_buf_is_valid(lb.buf) and lb.lines_in_buffer > 0 then
-			vim.api.nvim_buf_set_lines(lb.buf, lb.start_row, lb.start_row + lb.lines_in_buffer, false, {})
+		local row = start_row(lb)
+		vim.api.nvim_buf_del_extmark(lb.buf, anchors, lb.anchor)
+		if lb.mark_id then vim.api.nvim_buf_del_extmark(lb.buf, vim.api.nvim_create_namespace("strider-log"), lb.mark_id) end
+		if lb.rows then vim.api.nvim_buf_set_lines(lb.buf, row, row + #lb.rows, false, {}) end
+		if lane == "main" and label == "thinking" and text and vim.trim(text) ~= "" then
+			deps.thought(session, text, row, lb.thought_group)
+			return
 		end
 	end
 	if label and text and vim.trim(text) ~= "" then

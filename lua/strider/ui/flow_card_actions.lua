@@ -1,26 +1,6 @@
 local M = {}
 local augroup = nil
 
-local function clear_legacy_q(session)
-	session.q_answer_card_id = nil
-	session.q_answer_buf = nil
-	session.q_answer_win = nil
-	session.q_answer_prompt = nil
-	session.q_answer_text = nil
-	session.q_answer_done = false
-	session.q_answer_status = nil
-end
-
-local function sync_latest_q(ctx, session)
-	local card = ctx.latest_card(session, "q")
-	if not card then
-		clear_legacy_q(session)
-		return
-	end
-	session.q_answer_card_id = card.id
-	ctx.sync_legacy_q(session, card)
-end
-
 local function sorted_cards(ctx, session)
 	local cards = vim.tbl_filter(function(card)
 		return not card.dismissed
@@ -86,7 +66,6 @@ function M.attach(api, ctx)
 				pcall(function()
 					vim.wo[win].winbar = ctx.card_winbar(card, lane)
 				end)
-				ctx.sync_legacy_q(session, card)
 				if not ctx.card_is_expanded(session, card) then
 					stack_index = stack_index + 1
 				end
@@ -95,7 +74,6 @@ function M.attach(api, ctx)
 					ctx.q_compose.close(card)
 				end
 				card.win = nil
-				ctx.sync_legacy_q(session, card)
 			end
 			local regular_wins = ctx.regular_card_windows(card)
 			if #regular_wins > 0 then
@@ -207,7 +185,7 @@ function M.attach(api, ctx)
 		if not session then
 			return false, "No StriderQ card yet"
 		end
-		local card = ctx.latest_card(session, "q") or ctx.card_by_id(session, session.q_answer_card_id)
+		local card = api.get_q_card(nil, lane)
 		if not card then
 			return false, "No StriderQ card yet"
 		end
@@ -261,9 +239,6 @@ function M.attach(api, ctx)
 		end
 		ctx.close_card_surfaces(card)
 		ctx.focus_regular_window(card.buf)
-		if card.kind == "q" then
-			sync_latest_q(ctx, session)
-		end
 		api.refresh_layouts()
 		return true
 	end
@@ -322,7 +297,6 @@ function M.attach(api, ctx)
 		}, opts)
 		table.insert(ctx.ensure_card_state(session), card)
 		ctx.ensure_card_buffer(card, lane)
-		ctx.sync_legacy_q(session, card)
 		return card.id
 	end
 	function api.update_card(id, fields, lane)
@@ -336,7 +310,6 @@ function M.attach(api, ctx)
 			card[key] = value
 		end
 		ctx.render_card(session, card)
-		ctx.sync_legacy_q(session, card)
 		api.reflow(lane)
 		return card
 	end

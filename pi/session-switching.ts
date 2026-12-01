@@ -1,3 +1,4 @@
+import { displayUserMessage } from "./strider-prompts.js";
 import { existsSync } from "node:fs";
 import { basename, isAbsolute, resolve } from "node:path";
 import { SessionManager, type SessionInfo } from "@mariozechner/pi-coding-agent";
@@ -49,7 +50,7 @@ function truncateText(text: string, max: number): string {
 }
 
 export function sessionTitle(info: SessionInfo): string {
-	return collapseWhitespace(info.name) ?? collapseWhitespace(info.firstMessage) ?? basename(info.path);
+	return collapseWhitespace(info.name) ?? collapseWhitespace(displayUserMessage(info.firstMessage ?? "")) ?? basename(info.path);
 }
 
 export function formatSessionLabel(info: SessionInfo, currentId?: string): string {

@@ -202,12 +202,6 @@ local function set_pin_lines(buf, lines, marker_prefix, marker_hl)
 	vim.api.nvim_buf_clear_namespace(buf, pin_namespace, 0, -1)
 	for row = 0, #lines - 1 do
 		local line = lines[row + 1] or ""
-		pcall(vim.api.nvim_buf_set_extmark, buf, pin_namespace, row, 0, {
-			end_row = row + 1,
-			hl_group = pin_text_hl,
-			hl_eol = true,
-			priority = 10,
-		})
 		if line:sub(1, #marker_prefix) == marker_prefix then
 			pcall(vim.api.nvim_buf_set_extmark, buf, pin_namespace, row, 0, {
 				end_col = #marker_prefix,

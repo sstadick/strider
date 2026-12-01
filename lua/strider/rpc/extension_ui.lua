@@ -22,6 +22,39 @@ end
 
 local function handle_status(event, lane)
 	local session = state.get_session(lane)
+	if event.statusKey == "strider-transcript-detail" and session and lane == "main" then
+		local ok, data = pcall(vim.json.decode, event.statusText or "")
+		if ok and type(data) == "table" and session.detail_token and session.detail_token == data.token then
+			local on_diff = session.detail_callback
+			session.detail_token, session.detail_callback = nil, nil
+			if type(data.error) == "string" then ui.notify(data.error, vim.log.levels.WARN)
+			elseif type(data.text) == "string" then
+				if on_diff then on_diff(data.text) else require("strider.ui.transcript").show_text(data.title, data.text) end
+			end
+		end
+		return
+	end
+	if event.statusKey == "strider-worked" and lane == "main" then
+		ui.append_block("worked", event.statusText, lane)
+		return
+	end
+	if event.statusKey == "strider-review-summary" and lane == "main" then
+		local ok, ack = pcall(vim.json.decode, event.statusText or "")
+		if ok and type(ack) == "table" then
+			require("strider.review").confirm_forward(ack.id)
+		end
+		return
+	end
+	if event.statusKey == "strider-chat-history" then
+		if lane == "main" and session and type(event.statusText) == "string" then
+			local ok, snapshot = pcall(vim.json.decode, event.statusText)
+			if ok and type(snapshot) == "table" and type(snapshot.blocks) == "table" then
+				require("strider.chat_session").remember(session, snapshot.file)
+				ui.restore_chat_history(session, snapshot)
+			end
+		end
+		return
+	end
 	local previous = session and session.status[event.statusKey]
 	state.set_status(event.statusKey, event.statusText, lane)
 
@@ -155,11 +188,13 @@ local function handle_editor(event, lane, respond)
 	end
 
 	local plan_prefix = "[strider-plan-proposal] "
+	local plan = vim.startswith(title, plan_prefix)
+	require("strider.rex").waiting(lane, id, plan and "permission" or "question")
 	if lane ~= "main" then
 		handle_flow_editor(id, title, prefill, plan_prefix, respond, lane)
 		return
 	end
-	if title:sub(1, #plan_prefix) == plan_prefix then
+	if plan then
 		handle_main_plan_editor(id, title:sub(#plan_prefix + 1), prefill, respond, lane)
 		return
 	end
@@ -211,6 +246,8 @@ local function handle_select(event, lane, respond)
 	vim.schedule(function()
 		local ok = picker.select(title, items, function(item)
 			deliver(item and item.value or nil)
+		end, function()
+			deliver(nil)
 		end)
 		if not ok then
 			deliver(nil)
@@ -237,6 +274,9 @@ local function handle_input(event, lane, respond)
 end
 
 function M.handle(event, lane, respond)
+	if event.method == "confirm" or event.method == "select" or event.method == "input" then
+		require("strider.rex").waiting(lane, event.id, event.method == "confirm" and "permission" or "question")
+	end
 	if event.method == "notify" then
 		handle_notify(event)
 	elseif event.method == "setStatus" then

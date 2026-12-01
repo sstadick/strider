@@ -6,6 +6,13 @@ local augroup = vim.api.nvim_create_augroup("StriderMarkdownRender", { clear = f
 
 local render_config = {
 	anti_conceal = { enabled = false },
+	heading = { sign = false, icons = { "" }, position = "inline", backgrounds = { "Bold" }, foregrounds = { "Bold" } },
+	code = {
+		sign = false, language_icon = false, highlight_border = false, highlight_language = "Comment",
+		width = "block", left_pad = 1, right_pad = 1, highlight_inline = "@markup.raw",
+	},
+	bullet = { icons = { "•", "◦" } },
+	sign = { enabled = false },
 	win_options = {
 		conceallevel = { rendered = CONCEAL_LEVEL },
 		concealcursor = { rendered = CONCEAL_CURSOR },
@@ -20,30 +27,26 @@ local function valid_window(win)
 	return win and vim.api.nvim_win_is_valid(win)
 end
 
-local function apply_config(config)
-	if type(config) ~= "table" then
-		return false
-	end
-	config.anti_conceal = config.anti_conceal or {}
-	config.anti_conceal.enabled = false
-	config.win_options = config.win_options or {}
-	config.win_options.conceallevel = config.win_options.conceallevel or {}
-	config.win_options.concealcursor = config.win_options.concealcursor or {}
-	config.win_options.conceallevel.rendered = CONCEAL_LEVEL
-	config.win_options.concealcursor.rendered = CONCEAL_CURSOR
-	return true
-end
+-- FileType may have attached the renderer before Strider gets the buffer.
+-- Its cached config is per-buffer and survives subsequent render() calls.
+local configured = setmetatable({}, { __mode = "k" })
 
 local function apply_render_markdown_config(buf)
 	local ok, state = pcall(require, "render-markdown.state")
 	if not ok or type(state.get) ~= "function" or not state.config then
 		return false
 	end
-	local got_config, config = pcall(state.get, buf, render_config)
-	if not got_config then
+	local got, config = pcall(state.get, buf, render_config)
+	if not got or type(config) ~= "table" then
 		return false
 	end
-	return apply_config(config)
+	if not configured[config] then
+		for key, fields in pairs(render_config) do
+			config[key] = vim.tbl_deep_extend("force", config[key] or {}, fields)
+		end
+		configured[config] = true
+	end
+	return true
 end
 
 local function set_window_options(win)

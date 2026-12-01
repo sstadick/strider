@@ -10,18 +10,9 @@ local path_hl = G.log_path
 local muted_hl = G.log_muted
 local diff_stats_hl = G.log_diff_stats
 local output_hl = G.log_tool_output
-local output_ellipsis_hl = G.log_tool_output_ellipsis
 local output_gutter_hl = G.log_tool_output_gutter
 local output_meta_hl = G.log_tool_output_meta
 local output_error_hl = G.log_tool_output_error
-
-local function log_lines(lines)
-	local text = table.concat(lines, "\n")
-	if text ~= "" and not text:match("\n$") then
-		text = text .. "\n"
-	end
-	return vim.split(text, "\n", { plain = true })
-end
 
 local tool_verbs = {
 	read = "Explored",
@@ -163,32 +154,26 @@ local TOOL_OUTPUT_MAX_LINES = 5
 local TOOL_OUTPUT_HEAD_LINES = math.floor((TOOL_OUTPUT_MAX_LINES - 1) / 2)
 local TOOL_OUTPUT_TAIL_LINES = TOOL_OUTPUT_MAX_LINES - 1 - TOOL_OUTPUT_HEAD_LINES
 
-local function tool_output_window(text)
-	if type(text) ~= "string" or vim.trim(text) == "" then
-		return nil
+-- The Pi history projection uses this same small head/tail envelope.
+function M.preview(text, tail_only)
+	if type(text) ~= "string" or text == "" then return nil end
+	local lines = vim.split(text, "\n", { plain = true })
+	while #lines > 0 and (lines[#lines] == "" or lines[#lines]:match("^%[%d+ more lines in file%..-%]$")) do
+		table.remove(lines)
 	end
-
-	local all_lines = vim.split(text, "\n", { plain = true })
-	local last_meaningful = #all_lines
-	while last_meaningful > 0 do
-		local line = all_lines[last_meaningful]
-		if line == "" or line:match("^%[%d+ more lines in file%..-%]$") then
-			last_meaningful = last_meaningful - 1
-		else
-			break
-		end
+	if #lines == 0 then return nil end
+	if tail_only and #lines > TOOL_OUTPUT_MAX_LINES then
+		lines = vim.list_slice(lines, #lines - TOOL_OUTPUT_MAX_LINES + 1)
 	end
-	if last_meaningful == 0 then
-		return nil
+	local head, tail = lines, {}
+	if #lines > TOOL_OUTPUT_MAX_LINES then
+		head = vim.list_slice(lines, 1, TOOL_OUTPUT_HEAD_LINES)
+		tail = vim.list_slice(lines, #lines - TOOL_OUTPUT_TAIL_LINES + 1)
 	end
-	if last_meaningful <= TOOL_OUTPUT_MAX_LINES then
-		return all_lines, last_meaningful, 0, last_meaningful, nil
+	local function clip(line)
+		return vim.fn.strchars(line) > 512 and vim.fn.strcharpart(line, 0, 512) .. "…" or line
 	end
-
-	local head_end = math.min(TOOL_OUTPUT_HEAD_LINES, last_meaningful)
-	local tail_start = math.max(head_end + 1, last_meaningful - TOOL_OUTPUT_TAIL_LINES + 1)
-	local omitted = math.max(0, tail_start - head_end - 1)
-	return all_lines, last_meaningful, omitted, head_end, tail_start
+	return { count = #lines, head = vim.tbl_map(clip, head), tail = vim.tbl_map(clip, tail) }
 end
 
 local function tool_output_ellipsis(omitted)
@@ -204,54 +189,6 @@ local function add_fenced_tool_segment(lines, all_lines, lang, first_line, last_
 		lines[#lines + 1] = all_lines[i]
 	end
 	lines[#lines + 1] = "```"
-end
-
-function M.append_tool_output(text, lang, lane, opts, deps)
-	opts = opts or {}
-	local all_lines, last_meaningful, omitted, head_end, tail_start = tool_output_window(text)
-	if not all_lines then
-		return
-	end
-
-	local session = state.get_session(lane)
-	local buf = session and session.log_buf
-	if not buf or not vim.api.nvim_buf_is_valid(buf) then
-		return
-	end
-
-	local lines = {}
-	local marker_offset
-	add_fenced_tool_segment(lines, all_lines, lang, 1, head_end)
-	if omitted > 0 then
-		lines[#lines + 1] = tool_output_ellipsis(omitted)
-		marker_offset = #lines - 1
-		add_fenced_tool_segment(lines, all_lines, lang, tail_start, last_meaningful)
-	end
-	lines[#lines + 1] = ""
-
-	local items = log_lines(lines)
-	if #items == 0 then
-		return
-	end
-
-	local start_row
-	if opts.insert_at then
-		start_row = opts.insert_at
-		vim.api.nvim_buf_set_lines(buf, start_row, start_row, false, items)
-	else
-		start_row = vim.api.nvim_buf_line_count(buf)
-		vim.api.nvim_buf_set_lines(buf, -1, -1, false, items)
-	end
-	deps.scroll(buf)
-
-	if marker_offset ~= nil then
-		local marker_row = start_row + marker_offset
-		pcall(vim.api.nvim_buf_set_extmark, buf, ns, marker_row, 0, {
-			end_row = marker_row + 1,
-			hl_group = output_ellipsis_hl,
-			priority = 10,
-		})
-	end
 end
 
 local compact_output_prefix = "  │ "
@@ -307,68 +244,57 @@ local function add_compact_extmarks(buf, start_row, roles, items)
 	end
 end
 
-local function compact_tool_output_lines(tool_opts, all_lines, last_meaningful, omitted, head_end, tail_start)
-	local lines = {}
-	local roles = {}
-	local count_label = compact_count_label(tool_opts, last_meaningful)
-	if count_label then
-		lines[#lines + 1] = string.format("  %d %s", last_meaningful, count_label)
-		roles[#roles + 1] = "meta"
+-- Return rows and their decoration independently of where they are inserted.
+function M.output_rows(preview, lang, compact)
+	if not preview then return {}, {} end
+	local lines, roles = {}, {}
+	local function add(line, role)
+		lines[#lines + 1], roles[#roles + 1] = line, role
 	end
-	for i = 1, head_end do
-		lines[#lines + 1] = compact_output_prefix .. all_lines[i]
-		roles[#roles + 1] = "row"
-	end
-	if omitted > 0 then
-		lines[#lines + 1] = "  " .. tool_output_ellipsis(omitted)
-		roles[#roles + 1] = "meta"
-		for i = tail_start, last_meaningful do
-			lines[#lines + 1] = compact_output_prefix .. all_lines[i]
-			roles[#roles + 1] = "row"
+	local function segment(part)
+		if #part == 0 then return end
+		if not compact then
+			add_fenced_tool_segment(lines, part, lang, 1, #part)
+			while #roles < #lines do roles[#roles + 1] = "code" end
+			return
 		end
+		for _, line in ipairs(part) do add(compact_output_prefix .. line, "row") end
 	end
-	local status_line, status_role = compact_status_line(tool_opts.status)
-	if status_line then
-		lines[#lines + 1] = status_line
-		roles[#roles + 1] = status_role
+	local count_label = compact and compact_count_label(compact, preview.count)
+	if count_label then add(string.format("  %d %s", preview.count, count_label), "meta") end
+	segment(preview.head)
+	local omitted = preview.count - #preview.head - #preview.tail
+	if omitted > 0 then
+		add((compact and "  " or "") .. tool_output_ellipsis(omitted), "meta")
+		segment(preview.tail)
 	end
-	lines[#lines + 1] = ""
-	roles[#roles + 1] = "blank"
+	local status, role = compact_status_line(compact and compact.status)
+	if status then add(status, role) end
 	return lines, roles
 end
 
-function M.append_compact_tool_output(text, tool_opts, lane, opts, deps)
-	opts = opts or {}
-	tool_opts = tool_opts or {}
-	highlights.ensure()
+M.highlight_output = add_compact_extmarks
 
-	local all_lines, last_meaningful, omitted, head_end, tail_start = tool_output_window(text)
-	if not all_lines then
-		return
-	end
-
+local function append_output(text, lang, compact, lane, opts, deps)
 	local session = state.get_session(lane)
 	local buf = session and session.log_buf
-	if not buf or not vim.api.nvim_buf_is_valid(buf) then
-		return
-	end
-
-	local lines, roles = compact_tool_output_lines(tool_opts, all_lines, last_meaningful, omitted, head_end, tail_start)
-	local items = log_lines(lines)
-	if #items == 0 then
-		return
-	end
-
-	local start_row
-	if opts.insert_at then
-		start_row = opts.insert_at
-		vim.api.nvim_buf_set_lines(buf, start_row, start_row, false, items)
-	else
-		start_row = vim.api.nvim_buf_line_count(buf)
-		vim.api.nvim_buf_set_lines(buf, -1, -1, false, items)
-	end
-	add_compact_extmarks(buf, start_row, roles, items)
+	if not buf or not vim.api.nvim_buf_is_valid(buf) then return end
+	local lines, roles = M.output_rows(M.preview(text), lang, compact)
+	if #lines == 0 then return end
+	lines[#lines + 1] = ""
+	local row = opts and opts.insert_at or vim.api.nvim_buf_line_count(buf)
+	vim.api.nvim_buf_set_lines(buf, row, row, false, lines)
+	add_compact_extmarks(buf, row, roles, lines)
 	deps.scroll(buf)
+end
+
+function M.append_tool_output(text, lang, lane, opts, deps)
+	append_output(text, lang, nil, lane, opts, deps)
+end
+
+function M.append_compact_tool_output(text, tool_opts, lane, opts, deps)
+	highlights.ensure()
+	append_output(text, nil, tool_opts or {}, lane, opts, deps)
 end
 
 return M

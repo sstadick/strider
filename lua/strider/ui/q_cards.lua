@@ -147,24 +147,6 @@ function M.finish_turn(card, text, status)
 	card.finished_at = turn.finished_at
 end
 
-function M.sync_legacy(session, card)
-	if not session or not card or card.kind ~= "q" then
-		return
-	end
-	if session.q_answer_card_id and session.q_answer_card_id ~= card.id then
-		return
-	end
-	local turn = current_turn(card)
-	session.q_answer_card_id = card.id
-	session.q_answer_buf = card.buf
-	session.q_answer_win = card.win
-	session.q_answer_prompt = turn.prompt or card.prompt or ""
-	session.q_answer_text = turn.answer_text or ""
-	session.q_answer_done = turn_status(turn) ~= "running"
-	session.q_answer_status = turn_status(turn) == "running" and nil
-		or (turn_status(turn) == "cancelled" and "error" or turn_status(turn))
-end
-
 function M.lines(card, expanded)
 	local turns = ensure_turns(card)
 	if not expanded then

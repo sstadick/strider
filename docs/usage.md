@@ -185,8 +185,10 @@ because your Neovim session changes.
 
 ## Session Storage
 
-Strider uses pi's existing JSONL session files rather than a separate store.
-Projects can opt into repo-local sessions with:
+Open `:StriderChat` in the same working directory to resume the last main chat with
+its visible history. Select an older chat once with `:StriderSessions` or start fresh
+with `/new`. Pi stores the transcript in its existing JSONL session files.
+Set `sessionDir` in the project's Pi settings to use repo-local sessions.
 
 ```json
 // .pi/settings.json
@@ -224,13 +226,38 @@ when the review ends. No external sync is performed.
 
 ## Log Rendering
 
-Tool calls show their results inline.
+The main chat gutter shows `›` for your question and `•` for a reply. Commentary
+stays where it streamed. Assistant Markdown stays intact for copying, including
+fenced code and lists. With `render-markdown.nvim`, Strider formats headings
+and code blocks using the editor theme in its own windows.
 
-- `edit` operations render under `• Edited <path> (+N -M)` with inline diff
-  rows, a line-number gutter, green/red change markers, and source syntax
-  highlighting for the changed code.
-- `read` and `write` output stays in fenced markdown code blocks tagged with
-  the file language for treesitter highlighting.
+Thinking streams in place, then folds into a `Thought` row. Consecutive reads,
+searches and listings share an `Explored` row. Use `za` in the log to toggle
+a fold. An opened group stays open as more results arrive. Running shell
+commands show their last five output lines. Successful output folds at completion.
+A failed command keeps its diagnostic and any reported exit status visible
+through later retries. Turns lasting at least ten seconds end with a `Worked for` footer.
+
+Press Enter on a tool or its `… +N lines` preview to open the output Pi retained.
+On a folded group of several calls, Enter first reveals the calls.
+`:StriderTranscript` opens the full active branch for searching and copying.
+Press `q` to close either detail view. These controls also work after reopening a chat.
+
+A turn's successful edits and writes share an `Edited N files` summary. Counts
+sum the additions and removals Pi reported across those operations. A write
+without a diff contributes to the file count. If only some calls supplied a
+diff, the summary labels the line counts `reported`. Failed edits keep their
+diagnostic visible.
+
+- Expand the summary and a file with `za` or Enter. Press Enter on a hunk or
+  diff line to open its recorded location in the code pane. `gf` on a file row
+  jumps straight there. On a large edit, Enter on `… load remaining diff`
+  retrieves the remaining hunks from Pi. `g<CR>` opens the retained tool result.
+- Use `gf` or Enter on a Markdown file link or a path such as
+  `lua/strider/init.lua:42` in an answer. Relative paths resolve against the
+  chat's working directory. Use `:StriderBack` to return to your place in chat.
+  Use `gx` to open an HTTP or HTTPS link in your browser.
+- Read results use fenced code blocks tagged with the file language.
 - `bash`, `grep`, `ls`, and `find` output renders as compact transcript rows
   with a muted gutter and count metadata for list tools. Search/list headers
   include their meaningful arguments, such as `grep "term" in src` or
@@ -246,6 +273,18 @@ Tool calls show their results inline.
 The log tails new output only while the visible log window is already at the
 bottom. Scrolling up pauses follow-mode until you jump back to the tail. The log
 winbar shows model, thinking level, context usage, and running cost.
+
+## Rex status
+
+Start Neovim in a Rex terminal and use Strider as usual. Rex shows activity in
+unfocused tabs and flags a result or a pending question in its session picker.
+Each editor publishes one Strider status. A question or approval takes priority
+while other workers continue. The status contains the operation and state.
+Prompts, filenames and tool output stay in the editor and Pi session.
+
+For tmux inside Rex, enable `set -g allow-passthrough on` in tmux. To turn
+reporting off in Strider, set `rex_status = false` in `setup`.
+[Rex Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status)
 
 ## Clarify
 

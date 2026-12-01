@@ -59,6 +59,9 @@ class StepperLifecycleTests(unittest.TestCase):
     def test_chat_read_only_setting_is_independent_of_operation_cleanup(self) -> None:
         self.run_scenario("chatReadOnly")
 
+    def test_native_image_prompt_keeps_read_only_guard(self) -> None:
+        self.run_scenario("imagePrompt")
+
     def test_per_message_cost_and_widget_updates_are_preserved(self) -> None:
         self.run_scenario("costAndWidgets")
 

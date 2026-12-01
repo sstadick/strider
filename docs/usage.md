@@ -108,6 +108,29 @@ is streaming steers the running turn via pi's `steer` command. Slash commands
 are rejected mid-turn. In logs, normal prompts start with `›`, steers start with
 `»`, and Q follow-ups start with `↳` so their markers are visually distinct.
 
+### Paste a Scrawl recording from a Mac over Rex
+
+Run `./install.sh --rex-only` from the `ai_dotfiles` checkout on the Mac and
+on the host running Neovim. The installer loads the Rex clipboard action on
+both machines and binds **Cmd-Shift-V** on the Mac. The transfer uses the Rex
+connection to the focused pane. [Rex setup](https://github.com/sstadick/ai_dotfiles/tree/main/rex)
+
+1. Finish a recording in Kit Langton’s Scrawl and use its **Copy** action.
+2. Focus the remote Strider composer in insert mode and press **Cmd-Shift-V**.
+3. Edit the transcript or add a question, then press **Ctrl-S**. The contact
+   sheet and numbered frames travel as image attachments in that turn. Each
+   frame is labeled with its Scrawl timestamp. You can paste another recording
+   or an ordinary clipboard screenshot into the same draft before sending.
+
+The Mac reads the visual files named in the recording’s manifest. It sends
+the transcript and PNGs and leaves source video and audio on the Mac. The
+receiving host keeps the transfer in the user’s private
+`~/.cache/strider/pastes/` directory. A completed Pi session stores its own
+copy of the sent images. The 96 MiB transfer limit includes base64 encoding.
+Rex gives a shortcut action 30 seconds, so connection speed can limit the
+size of a recording you can paste. Strider inserts the draft only after the
+complete transfer passes its checksum. [Rex action limits](https://www.superlogical.com/rex/docs/customize/actions#running-commands)
+
 `:StriderStop` aborts the main-lane turn; `:StriderStopFlow` aborts active
 Q/search/patch worker turns. `:StriderStatus` opens a compact summary of lane
 state, pending controls, review progress, model/context widget lines, and the

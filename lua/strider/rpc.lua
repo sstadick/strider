@@ -296,7 +296,7 @@ function M.abort(lane)
 	return true
 end
 
-local function send_prompt_payload(lane, message, callback)
+local function send_prompt_payload(lane, message, callback, images)
 	local session = state.get_session(lane)
 	if not session or not session.job_id then
 		ui.notify("Strider backend is not running", vim.log.levels.WARN)
@@ -311,14 +311,15 @@ local function send_prompt_payload(lane, message, callback)
 		id = req_id,
 		message = message,
 		type = "prompt",
+		images = images,
 	}
 	vim.fn.chansend(session.job_id, vim.json.encode(payload) .. "\n")
 	return true
 end
 
-function M.send_prompt(arg1, arg2)
+function M.send_prompt(arg1, arg2, images)
 	local lane, message = resolve_lane_and_payload(arg1, arg2)
-	return send_prompt_payload(lane, message)
+	return send_prompt_payload(lane, message, nil, images)
 end
 
 function M.send_extension_command(arg1, arg2, callback)
@@ -344,7 +345,7 @@ end
 -- the steer message mid-stream; the model sees it and adjusts without
 -- a new turn being started. No new pending_request is created — the
 -- existing one resolves only once pi emits agent_settled.
-function M.send_steer(arg1, arg2)
+function M.send_steer(arg1, arg2, images)
 	local lane, message = resolve_lane_and_payload(arg1, arg2)
 	local session = state.get_session(lane)
 	if not session or not session.job_id then
@@ -356,6 +357,7 @@ function M.send_steer(arg1, arg2)
 		id = state.next_request_id(lane),
 		message = message,
 		type = "steer",
+		images = images,
 	}
 	vim.fn.chansend(session.job_id, vim.json.encode(payload) .. "\n")
 	return true

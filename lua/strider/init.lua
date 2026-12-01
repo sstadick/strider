@@ -154,7 +154,7 @@ local function send(command, user_text, opts)
 	end
 	ui.refresh_compose_winbar(lane)
 	ui.refresh_compose_hint()
-	local ok = rpc.send_prompt(command, lane)
+	local ok = rpc.send_prompt(command, lane, opts.images)
 	if not ok then
 		state.set_pending_request(nil, nil, lane)
 		ui.finish_activity("Strider request failed to start", "error", lane)
@@ -795,6 +795,11 @@ function dispatch_compose(text)
 	if text == "" then
 		return false
 	end
+	local receipt = text:match("strider%-paste:(%x+)")
+	if receipt and #receipt >= 32 then
+		ui.notify("This clipboard transfer could not be opened here. Paste it into Strider again.", vim.log.levels.WARN)
+		return false
+	end
 	if not ensure_backend(MAIN_LANE) then
 		return false
 	end
@@ -804,6 +809,19 @@ function dispatch_compose(text)
 	-- Whatever the user types becomes the answer. No tangent, no steer,
 	-- no new prompt turn. Clears the badge on success.
 	local pending_clarify = state.peek_pending_clarify(MAIN_LANE)
+	local images
+	if text:find("](strider-image:", 1, true) then
+		if pending_clarify or text:match("^/") then
+			ui.notify("Send image attachments in a chat prompt or steer.", vim.log.levels.WARN)
+			return false
+		end
+		local ok, message, attachments = pcall(require("strider.ui.paste").attachments, text)
+		if not ok then
+			ui.notify(tostring(message), vim.log.levels.ERROR)
+			return false
+		end
+		text, images = message, attachments
+	end
 	if pending_clarify then
 		state.consume_pending_clarify(MAIN_LANE)
 		state.set_status("strider-clarify", nil, MAIN_LANE)
@@ -832,7 +850,7 @@ function dispatch_compose(text)
 		-- Steer: the pending request stays the same, the model gets the
 		-- new message mid-stream. No new operation, no new activity.
 		ui.append_block("steer", text, MAIN_LANE)
-		local ok = rpc.send_steer(MAIN_LANE, text)
+		local ok = rpc.send_steer(MAIN_LANE, text, images)
 		if not ok then
 			ui.notify("Steer failed to send", vim.log.levels.ERROR)
 			return false
@@ -841,6 +859,9 @@ function dispatch_compose(text)
 	end
 	-- No pending — start a new prompt turn. send() handles the [user]
 	-- append, pending state, and activity spinner.
+	if images and #images > 0 then
+		return send(text, text, { operation = "prompt", open_log = true, images = images })
+	end
 	dispatch_prompt(text)
 	return true
 end

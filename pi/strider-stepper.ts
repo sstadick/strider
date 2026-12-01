@@ -195,6 +195,19 @@ export default function (pi: ExtensionAPI) {
 		pi.sendUserMessage(message);
 	}
 
+	// Pi consumes extension slash commands before it reads RPC image attachments.
+	// Native image prompts use the same prompt instructions and operation guard.
+	pi.on("input", (event) => {
+		if (process.env.STRIDER_LANE === "main" && event.source === "rpc" && event.images?.length && !event.streamingBehavior) {
+			return { action: "transform", text: promptPrompt(event.text, state.chatReadOnly), images: event.images };
+		}
+	});
+	pi.on("before_agent_start", (event, ctx) => {
+		if (process.env.STRIDER_LANE === "main" && "images" in event && event.images?.length && !state.activeOperation) {
+			startOperation("prompt", ctx);
+		}
+	});
+
 	pi.on("session_start", async (event: any, ctx: any) => {
 		state = emptyState();
 		// Start with Strider's op-scoped tools hidden. They'll be turned

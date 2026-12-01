@@ -1,6 +1,9 @@
 local state = require("strider.state")
 local ns = vim.api.nvim_create_namespace("strider-compose-hint")
 local separator = " · "
+local rex_config = vim.env.REX_CONFIG or vim.fs.joinpath(vim.env.XDG_CONFIG_HOME or
+	vim.fs.joinpath(vim.uv.os_homedir(), ".config"), "rex", "init.lua")
+local rex_paste = vim.env.REX_BLOCK and vim.uv.fs_stat(vim.fs.joinpath(vim.fs.dirname(rex_config), "strider_clipboard.py"))
 
 local M = {}
 
@@ -13,7 +16,8 @@ local function actions()
 	if state.peek_pending_request() then
 		return { "Turn in flight", "type steer text", "<C-s> send steer", ":StriderStop cancel" }
 	end
-	return { "<C-s> send prompt", "/sessions chat history", "while Working <C-s> steers", "<C-v> screenshot", "gR RO" }
+	local paste = rex_paste and "⌘⇧V Scrawl/screenshot" or "<C-v> screenshot"
+	return { "<C-s> send prompt", "/sessions chat history", "while Working <C-s> steers", paste, "gR RO" }
 end
 
 local function layout(items, width)

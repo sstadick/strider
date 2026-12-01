@@ -152,7 +152,7 @@ class TmuxComposeStatusTests(unittest.TestCase):
                     h.wait_until(lambda: same_row not in h.capture_pane())
                     screen = h.capture_pane()
                     for hint in ("<C-s> send prompt", "/sessions chat history", "<C-s> steers",
-                                 "<C-v> screenshot", "gR RO"):
+                                 "screenshot", "gR RO"):
                         self.assertIn(hint, screen)
                     h.ex(restore)
                     h.wait_until(lambda: same_row in h.capture_pane())

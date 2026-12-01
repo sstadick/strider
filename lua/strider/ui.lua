@@ -575,7 +575,10 @@ function M.ensure_compose_buffer(on_send)
 	render_hint()
 	vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "BufWinEnter" }, {
 		buffer = buf,
-		callback = render_hint,
+		callback = function()
+			require("strider.ui.paste").expand(buf)
+			render_hint()
+		end,
 	})
 
 	local function resume_compose(cursor_lnum, cursor_col)
@@ -633,6 +636,7 @@ function M.ensure_compose_buffer(on_send)
 	end
 
 	local function send_compose()
+		require("strider.ui.paste").expand(buf)
 		local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
 		local text = vim.trim(table.concat(lines, "\n"))
 		if text == "" then

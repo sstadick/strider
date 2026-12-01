@@ -309,7 +309,24 @@ async function workedFooter() {
   assert.equal(h.statuses.get("strider-worked"), "Worked for 14s");
 }
 
-const scenarios = { messageBoundary, lowLevelEnd, retrySequence, settlement, chatReadOnly, costAndWidgets, workedFooter };
+async function imagePrompt() {
+  const h = await createHarness();
+  process.env.STRIDER_LANE = "main";
+  const images = [{ type: "image", mimeType: "image/png", data: "ZmFrZQ==" }];
+  await h.command("strider_chat_read_only", "on");
+  const input = { source: "rpc", text: "look at frame two", images };
+  const transformed = await h.emit("input", input);
+  assert.match(transformed.text, /^Prompt request: Read-only chat mode/);
+  assert.ok(transformed.text.endsWith(input.text));
+  assert.deepEqual(transformed.images, images);
+  await h.emit("before_agent_start", { messageType: "user", prompt: transformed.text, images });
+  assert.equal((await h.call("write"))?.block, true);
+  assert.equal(await h.emit("input", { ...input, streamingBehavior: "steer" }), undefined);
+  await h.emit("agent_settled", { aborted: false });
+  assert.equal(await h.call("write"), undefined);
+}
+
+const scenarios = { messageBoundary, lowLevelEnd, retrySequence, settlement, chatReadOnly, costAndWidgets, workedFooter, imagePrompt };
 const [scenario, ...args] = process.argv.slice(2);
 assert.ok(Object.hasOwn(scenarios, scenario), `unknown scenario: ${scenario}`);
 await scenarios[scenario](...args);

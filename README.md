@@ -6,12 +6,13 @@
 > [!IMPORTANT]
 > This project was written for me, to be useful for me. PRs are welcome, but they will be strictly gated to not add feature bloat.
 
-Strider is a Neovim-first interface for a pi-backed coding workflow. It keeps
+Strider brings Pi or Codex into Neovim. It keeps
 main chat, flow work, and review on dedicated lanes, with scoped commands for
 search, patch, side questions, and walkthroughs.
 
-Strider uses your existing pi setup: models, providers, extensions, skills,
-prompt templates, project instructions, session tree, and cost tracking.
+The default backend uses your existing Pi models, extensions, and sessions.
+Type `/backends` in chat or run `:StriderBackend` to continue the conversation on Pi or Codex. Strider remembers your choice per project.
+[Backend setup and differences](docs/usage.md#choosing-a-backend)
 
 ## Examples
 
@@ -199,7 +200,9 @@ vim.pack.add({
 require("strider").setup()
 ```
 
-Optional lane-specific startup models can be selected with `PI_MODEL_ENV`:
+Run `:StriderBackend codex` to use Codex in the current project. To make Codex your default for new projects, add `backend = "codex"` to your Strider setup.
+
+Optional Pi lane-specific startup models can be selected with `PI_MODEL_ENV`:
 
 ```lua
 require("strider").setup({
@@ -240,8 +243,7 @@ panes:
 
 - Neovim 0.12+
 - Git, used by Neovim's built-in `vim.pack`
-- `pi` 1.3.0+ on `$PATH` with at least one model/provider configured
-  (Strider uses `agent_settled` for run completion)
+- A configured backend on the Neovim host. Pi uses `pi` 1.3.0+ with a configured provider. Codex uses the authenticated `codex` CLI with `app-server` support.
 - `nvim-treesitter` with `markdown`, `markdown_inline`, and language parsers
   for files you expect to inspect
 - `render-markdown.nvim`
@@ -275,8 +277,9 @@ panes:
 | `:StriderRetry` | Re-dispatch a stalled review plan turn |
 | `:StriderStop` | Abort the main-lane turn |
 | `:StriderStopFlow` | Abort active Q/Search/Patch worker turns |
-| `:StriderSessions` | Browse saved pi sessions for this project |
-| `:StriderResume [id-or-path]` | Resume a saved pi session |
+| `:StriderBackend [pi\|codex]` | Pick a backend or switch directly, carrying the current chat |
+| `:StriderSessions` | Browse saved sessions on the selected backend |
+| `:StriderResume [id-or-path]` | Resume a saved session on the selected backend |
 
 See [docs/usage.md](docs/usage.md) for the full command list and workflow
 details.

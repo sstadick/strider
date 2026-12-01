@@ -1,4 +1,4 @@
--- The bookmark contains only Pi's session path. Pi owns the conversation.
+-- Keep only a backend-specific bookmark. The backend owns the conversation.
 local M = {}
 local pid = vim.fn.getpid()
 local explicit_session = {
@@ -61,8 +61,7 @@ local function claim(dir)
 	return true
 end
 
-function M.prepare(session, cmd)
-	local dir = bookmark_dir(session.cwd, cmd)
+local function claim_bookmark(session, dir)
 	if not dir then
 		return
 	end
@@ -73,6 +72,21 @@ function M.prepare(session, cmd)
 		return
 	end
 	session.bookmark_dir = dir
+	return dir
+end
+
+function M.backend_id(session, backend, home)
+	local key = { vim.uv.fs_realpath(session.cwd) or session.cwd, home or "" }
+	local dir = vim.fs.joinpath(vim.fn.stdpath("state"), "strider", backend, vim.fn.sha256(vim.json.encode(key)))
+	if claim_bookmark(session, dir) then
+		local id = read_json_line(dir .. "/last")
+		if type(id) == "string" then return id end
+	end
+end
+
+function M.prepare(session, cmd, fresh)
+	local dir = claim_bookmark(session, bookmark_dir(session.cwd, cmd))
+	if not dir or fresh then return end
 	local file = remembered_file(dir)
 	if file then
 		vim.list_extend(cmd, { "--session", file })

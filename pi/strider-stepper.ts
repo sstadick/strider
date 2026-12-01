@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
+import { registerChatHandoff } from "./chat-handoff.js";
 import { registerReviewSummary } from "./review-summary.js";
 import { publishChatHistory, registerTranscript } from "./chat-history.js";
 import { CHAT_READ_ONLY_COMMAND, isWriteTool, parseChatReadOnlyArg, readOnlyGuard, type OperationKind } from "./readonly-guard.js";
@@ -264,6 +265,7 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	registerStriderTools(pi, () => state);
+	registerChatHandoff(pi);
 	registerReviewSummary(pi);
 	registerTranscript(pi);
 

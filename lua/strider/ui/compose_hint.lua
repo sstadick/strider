@@ -17,7 +17,8 @@ local function actions()
 		return { "Turn in flight", "type steer text", "<C-s> send steer", ":StriderStop cancel" }
 	end
 	local paste = rex_paste and "⌘⇧V Scrawl/screenshot" or "<C-v> screenshot"
-	return { "<C-s> send prompt", "/sessions chat history", "while Working <C-s> steers", paste, "gR RO" }
+	return { "<C-s> send prompt", "/sessions chat history", "/backends", "/models switch model", "/thinking [level] reasoning", "Shift-Tab cycle",
+		"while Working <C-s> steers", paste, "gR RO" }
 end
 
 local function layout(items, width)

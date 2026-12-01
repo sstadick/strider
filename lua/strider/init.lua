@@ -29,7 +29,7 @@ local read_excerpt = context.read_excerpt
 
 local current_cwd = vim.fn.getcwd
 
-local function ensure_backend(lane)
+local function ensure_backend(lane, fresh)
 	lane = state.normalize_lane(lane)
 	local cwd = current_cwd()
 	for _, session_lane in ipairs(state.lanes()) do
@@ -39,7 +39,12 @@ local function ensure_backend(lane)
 			state.clear_session(session_lane)
 		end
 	end
-	return rpc.start(cwd, lane)
+	local session = state.get_session(lane)
+	if session and session.switching then
+		ui.notify("Switching the Strider backend. Your draft is kept.", vim.log.levels.INFO)
+		return false
+	end
+	return rpc.start(cwd, lane, nil, fresh)
 end
 
 local function ensure_session(lane)
@@ -94,7 +99,7 @@ local function chat_read_only_enabled()
 	return session and session.chat_read_only == true
 end
 
-local function sync_chat_read_only_to_pi()
+local function sync_chat_read_only()
 	return rpc.set_chat_read_only(chat_read_only_enabled(), MAIN_LANE)
 end
 
@@ -122,7 +127,7 @@ local function send(command, user_text, opts)
 		return false
 	end
 	if lane == MAIN_LANE and opts.operation == "prompt" then
-		sync_chat_read_only_to_pi()
+		sync_chat_read_only()
 	end
 	if opts.open_log then
 		-- Don't steal focus from whatever the user is currently doing (e.g.
@@ -294,7 +299,7 @@ function M.review_summary()
 end
 
 local function start_selection_review(opts)
-	if not ensure_backend(REVIEW_LANE) then
+	if not ensure_backend(REVIEW_LANE, true) then
 		return false
 	end
 	if warn_if_lane_busy(REVIEW_LANE) then
@@ -321,7 +326,7 @@ local function start_free_review(focus, opts)
 		ui.notify("StriderReview requires input", vim.log.levels.WARN)
 		return false
 	end
-	if not ensure_backend(REVIEW_LANE) then
+	if not ensure_backend(REVIEW_LANE, true) then
 		return false
 	end
 	if warn_if_lane_busy(REVIEW_LANE) then
@@ -507,10 +512,14 @@ end
 local function set_chat_read_only(enabled, opts)
 	opts = opts or {}
 	local session = ensure_session(MAIN_LANE)
+	if session.adapter and session.adapter.turn_scoped_permissions and session.chat_read_only ~= enabled and state.peek_pending_request(MAIN_LANE) then
+		ui.notify("Stop the active turn before changing its permissions", vim.log.levels.WARN)
+		return session.chat_read_only
+	end
 	session.chat_read_only = enabled == true
 	ui.refresh_compose_winbar(MAIN_LANE)
 	ui.refresh_compose_hint()
-	sync_chat_read_only_to_pi()
+	sync_chat_read_only()
 	if opts.notify ~= false then
 		ui.notify(
 			string.format("Strider chat read-only %s", session.chat_read_only and "enabled" or "disabled"),
@@ -722,7 +731,7 @@ local function dispatch_prompt(text)
 		if name and name ~= original_name then
 			text = "/" .. name .. (rest ~= "" and (" " .. rest) or "")
 		end
-		if name == "fork" then
+		if name == "fork" and not state.get_session(MAIN_LANE).adapter then
 			fork_flow()
 			return
 		end
@@ -800,6 +809,10 @@ function dispatch_compose(text)
 		ui.notify("This clipboard transfer could not be opened here. Paste it into Strider again.", vim.log.levels.WARN)
 		return false
 	end
+	local name, target = text:match("^/(%S+)%s*(.*)$")
+	if name == "backend" or name == "backends" then
+		return require("strider.backend_switch").select(target)
+	end
 	if not ensure_backend(MAIN_LANE) then
 		return false
 	end
@@ -815,7 +828,8 @@ function dispatch_compose(text)
 			ui.notify("Send image attachments in a chat prompt or steer.", vim.log.levels.WARN)
 			return false
 		end
-		local ok, message, attachments = pcall(require("strider.ui.paste").attachments, text)
+		local adapter = state.get_session(MAIN_LANE).adapter
+		local ok, message, attachments = pcall(require("strider.ui.paste").attachments, text, adapter and adapter.local_images)
 		if not ok then
 			ui.notify(tostring(message), vim.log.levels.ERROR)
 			return false
@@ -849,12 +863,12 @@ function dispatch_compose(text)
 		end
 		-- Steer: the pending request stays the same, the model gets the
 		-- new message mid-stream. No new operation, no new activity.
-		ui.append_block("steer", text, MAIN_LANE)
 		local ok = rpc.send_steer(MAIN_LANE, text, images)
 		if not ok then
 			ui.notify("Steer failed to send", vim.log.levels.ERROR)
 			return false
 		end
+		ui.append_block("steer", text, MAIN_LANE)
 		return true
 	end
 	-- No pending — start a new prompt turn. send() handles the [user]

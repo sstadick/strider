@@ -82,6 +82,7 @@ Type into the `:StriderChat` compose split. Leading `/` routes to pi
 extensions instead of the model. Beyond Strider's own `/prompt`, `/review`,
 and related commands, compose supports:
 
+- `/backends` - pick the backend for this project and continue the current chat. `/backend pi` and `/backend codex` switch directly.
 - `/models [filter]` - fuzzy-pick a model via telescope/fzf
 - `/tree` - jump to any previous user message in the session tree
 - `/thinking [level]` - cycle or set the reasoning level
@@ -135,6 +136,38 @@ complete transfer passes its checksum. [Rex action limits](https://www.superlogi
 Q/search/patch worker turns. `:StriderStatus` opens a compact summary of lane
 state, pending controls, review progress, model/context widget lines, and the
 last error.
+
+## Choosing a backend
+
+Type `/backends` in the composer or run `:StriderBackend` to pick Pi or Codex. Give either command a backend name to switch directly. Strider remembers the choice for the project across Neovim restarts. The setup option sets the default for projects where you haven’t made a choice.
+
+Switching an open chat creates a native conversation on the destination backend with the current user and assistant messages, available screenshots, and text from tool activity. Long tool results are shortened. The source conversation stays in its own history. The switch runs between chat turns and keeps your draft and read-only setting. New Q, search, patch, and review work uses the selected backend. Existing Q follow-ups and ongoing walkthroughs keep their original worker.
+
+Pi is the default. With an authenticated Codex CLI on the Neovim host, this sets Codex as the default for new projects:
+
+```lua
+require("strider").setup({ backend = "codex" })
+```
+
+- Chat uses a persistent Codex thread. Reopening Neovim in the same project restores it. `/sessions` lists Codex conversations for that working directory, `/resume` switches threads, and `/new` starts fresh. Codex and Pi keep separate histories. Rex screenshot and Scrawl paste work with either backend.
+- Q, search, patch, and review use independent, ephemeral worker threads. Follow-up questions reuse the Q worker. Search fills the existing results picker, patch uses the selected range, and Codex returns a structured review plan for `:StriderNext` and `:StriderPrev`.
+- Chat starts read-only. Chat, Q, search, and review tell Codex when a turn is read-only and use its native read-only sandbox. Patch and writable chat run with full filesystem access and no approval prompts. These permissions are set explicitly for each thread and turn. Use `gR` in chat or `:StriderChatReadOnly off` to enable edits. Stop an active turn before toggling permissions.
+- `/models` opens the model picker. `/thinking [level]` sets or cycles reasoning effort, and Shift-Tab cycles it from the composer. The composer header shows the selection.
+- `/fork`, `/compact`, `:StriderStop`, and `:StriderTranscript` use native Codex operations. Pi extensions, its `/tree` and HTML export, and its `strider_vim` tool are specific to the Pi backend.
+
+By default Codex selects the model and reasoning effort from its own configuration. Optional `codex_models` keys are `chat`, `q`, `fast`, `deep`, `search`, `patch`, and `review`. For Q, a matching fast/deep profile takes precedence over `q`. Use `codex_cmd` for a different executable or a native CLI profile:
+
+```lua
+require("strider").setup({
+  backend = "codex",
+  codex_cmd = { "codex", "-p", "work" }, -- optional existing Codex profile
+  codex_models = { fast = { reasoning = "low" }, deep = { reasoning = "high" } },
+})
+```
+
+If a read-only tool reports `bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted` on Linux, run `codex sandbox -c 'sandbox_mode="read-only"' -- pwd` from the same project to check the host sandbox independently of Neovim.
+
+The app-server integration was tested with Codex CLI 0.172.0. [Codex app-server protocol](https://developers.openai.com/codex/app-server)
 
 ## Lane Model Profiles
 

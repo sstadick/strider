@@ -12,6 +12,16 @@ end, {
 	desc = "Toggle Strider chat; with args or a range, open compose prefilled with context",
 })
 
+vim.api.nvim_create_user_command("StriderBackend", function(opts)
+	require("strider.backend_switch").select(opts.args)
+end, {
+	nargs = "?",
+	complete = function(lead)
+		return vim.tbl_filter(function(name) return vim.startswith(name, lead) end, require("strider.backends").names())
+	end,
+	desc = "Choose the backend for Strider chat and new work",
+})
+
 vim.api.nvim_create_user_command("StriderChatTheme", function(opts)
 	local name = opts.args
 	local theme = name ~= "off" and name
@@ -145,15 +155,15 @@ end, { desc = "Return to the chat location that opened a file" })
 
 vim.api.nvim_create_user_command("StriderTranscript", function()
 	require("strider").transcript()
-end, { desc = "Open the full active Pi branch in a scratch split" })
+end, { desc = "Open the active chat transcript in a scratch split" })
 
 vim.api.nvim_create_user_command("StriderSessions", function()
 	require("strider").sessions()
-end, { desc = "Browse saved Strider/pi sessions" })
+end, { desc = "Browse saved sessions on the selected Strider backend" })
 
 vim.api.nvim_create_user_command("StriderResume", function(opts)
 	require("strider").resume(opts.args)
-end, { nargs = "*", complete = "file", desc = "Resume a Strider/pi session by id or path" })
+end, { nargs = "*", complete = "file", desc = "Resume a saved session by id or path on the selected backend" })
 
 vim.api.nvim_create_user_command("StriderStatus", function()
 	require("strider").status()

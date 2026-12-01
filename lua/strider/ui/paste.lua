@@ -1,12 +1,12 @@
 local M = {}
 local root = vim.fs.joinpath(vim.uv.os_homedir(), ".cache", "strider", "pastes")
 
-local function read_asset(id, name, label)
+local function read_asset(id, name, label, path_only)
 	if #id ~= 32 or not id:match("^%x+$") then error("Invalid Strider paste ID", 0) end
 	local path = vim.fs.joinpath(root, id, name)
 	local file = io.open(path, "rb")
 	if not file then error((label or "Clipboard transfer") .. " is missing. Paste the capture again.", 0) end
-	local data = file:read("*a")
+	local data = not path_only and file:read("*a")
 	file:close()
 	return data, path
 end
@@ -32,11 +32,12 @@ function M.expand(buf)
 end
 
 -- Read only explicitly marked attachments from the private transfer cache.
-function M.attachments(text)
+function M.attachments(text, local_images)
 	local images = {}
 	local function replace(label, id, index)
-		local data, path = read_asset(id, index .. ".png", label)
-		images[#images + 1] = { type = "image", mimeType = "image/png", data = vim.base64.encode(data) }
+		local data, path = read_asset(id, index .. ".png", label, local_images)
+		if local_images then images[#images + 1] = { path = path }
+		else images[#images + 1] = { type = "image", mimeType = "image/png", data = vim.base64.encode(data) } end
 		return ("[%s — image %d] %s"):format(label, #images, path)
 	end
 	local message = text:gsub("!%[([^%]\n]*)%]%(strider%-image:(%x+)/(%d+)%)", replace)

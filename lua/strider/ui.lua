@@ -177,6 +177,9 @@ local function compose_status_line(progress, lane)
 	local clarify_badge = statuses["strider-clarify"]
 	local pending_clarify = session and session.pending_clarify
 	local prefix = session and session.chat_read_only and lane == "main" and "[RO] " or ""
+	if session and session.switching then
+		return prefix .. "Switching to " .. require("strider.backends").label(session.switching.target) .. "…"
+	end
 	local idle_msg = nil
 	if pending_clarify and pending_clarify.kind == "plan_proposal" then
 		prefix = prefix .. "[Plan] "
@@ -202,6 +205,7 @@ local function compose_status_line(progress, lane)
 				table.insert(parts, trimmed)
 			end
 		end
+		if session and session.backend == "pi" then prefix = prefix .. "Pi · " end
 		if #parts > 0 then
 			return prefix .. table.concat(parts, " · ")
 		end

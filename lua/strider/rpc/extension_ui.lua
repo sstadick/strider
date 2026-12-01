@@ -22,6 +22,16 @@ end
 
 local function handle_status(event, lane)
 	local session = state.get_session(lane)
+	local sw = session and session.switching
+	if sw and sw.parked then
+		if event.statusKey == "strider-handoff-ready" then return sw.finish() end
+		if event.statusKey == "strider-chat-history" then
+			local snapshot = vim.json.decode(event.statusText)
+			if snapshot.reason == "new" then sw.snapshot = snapshot end
+			return
+		end
+		if event.statusKey == "strider-session" then return end
+	end
 	if event.statusKey == "strider-transcript-detail" and session and lane == "main" then
 		local ok, data = pcall(vim.json.decode, event.statusText or "")
 		if ok and type(data) == "table" and session.detail_token and session.detail_token == data.token then

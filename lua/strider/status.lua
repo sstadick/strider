@@ -104,11 +104,14 @@ local function review_lines(session)
 end
 
 function M.lines()
-	local lines = { "# Strider Status", "" }
+	local lines = { "# Strider Status", "", "Backend: " .. require("strider.backends").current(), "" }
 	for _, lane in ipairs(state.lanes()) do
 		local session = state.get_session(lane)
 		table.insert(lines, string.format("## %s", lane))
 		table.insert(lines, string.format("- state: `%s`", session_status(session)))
+		if session and session.job_id and session.backend and session.backend ~= require("strider.backends").current() then
+			table.insert(lines, "- backend: " .. session.backend)
+		end
 		if session and session.cwd then
 			table.insert(lines, string.format("- cwd: `%s`", session.cwd))
 		end

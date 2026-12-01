@@ -288,6 +288,67 @@ class ChatRestoreTests(unittest.TestCase):
           assert(not contains('Alpha answer') and not contains('Beta answer'))
         """)
 
+    def test_switch_backend_carries_the_active_branch_and_remembers_it(self):
+        entries = [json.loads(line) for line in self.a.read_text().splitlines()]
+        entries[1]["message"]["content"].append({"type": "image", "mimeType": "image/png", "data": "aW1hZ2U="})
+        self.a.write_text("".join(json.dumps(e) + "\n" for e in entries))
+        self.choose_alpha()
+        driver = """
+          require("strider").setup({codex_cmd={"python3",vim.env.STRIDER_ROOT.."/tests/support/fake_codex.py"}})
+          local state, ui = require("strider.state"), require("strider.ui")
+          local submit
+          local open = ui.open_chat_split
+          ui.open_chat_split = function(cb) submit=cb; return open(cb) end
+        """
+        self.run_editor(driver + """
+          vim.cmd.StriderChat()
+          wait_for("Alpha answer")
+          local s = state.get_session("main")
+          local original = s.job_id
+          local function settled() assert(vim.wait(6000, function() return not s.switching end), log()) end
+          vim.ui.select = function(rows, opts, cb)
+            assert(rows[1].label == "Pi (current)" and rows[2].name == "codex")
+            cb(nil)
+          end
+          assert(submit("/backends"))
+          assert(s.job_id==original)
+          vim.cmd.StriderChatReadOnly("off")
+          ui.prefill_compose("unsent follow-up")
+          vim.fn.writefile({}, "reject-import")
+          vim.cmd.StriderBackend("codex")
+          settled()
+          assert(s.backend=="pi" and s.job_id==original and contains("Alpha answer"), log())
+          assert(rpc("get_state").sessionFile == vim.env.ALPHA)
+          vim.fn.delete("reject-import")
+          assert(submit("/backends codex"))
+          settled()
+          assert(s.backend=="codex" and not s.chat_read_only and contains("Alpha answer"), log())
+          assert(vim.api.nvim_buf_get_lines(s.compose_buf, 0, -1, false)[1]=="unsent follow-up")
+          assert(not contains("abandoned answer"))
+          assert(submit("Codex followup"))
+          assert(vim.wait(5000, function() return not s.pending_request end))
+          assert(s.last_summary == "reply from main")
+          vim.cmd.StriderBackend("pi")
+          settled()
+          assert(s.backend=="pi" and contains("Alpha answer") and contains("Codex followup"), log())
+          local rows = rpc("get_messages").messages
+          assert(rows[1].role == "user" and rows[1].content[2].data == "aW1hZ2U=")
+          assert(rows[#rows].content[1].text == "reply from main", vim.inspect(rows[#rows]))
+          assert(rpc("get_state").sessionFile ~= vim.env.ALPHA)
+          vim.cmd.StriderBackend("codex")
+          settled()
+        """)
+        injected = [r["params"]["items"] for r in map(json.loads, (self.project / "wire-main").read_text().splitlines())
+                    if r["method"] == "thread/inject_items"]
+        self.assertEqual(injected[-1][0]["content"][1]["image_url"], "data:image/png;base64,aW1hZ2U=")
+        self.assertEqual(sum(p.get("text") == "Alpha answer" for m in injected[-1] for p in m["content"]), 1)
+        self.run_editor(driver + """
+          vim.cmd.StriderChat()
+          wait_for("Codex followup")
+          assert(state.get_session("main").backend=="codex" and contains("Alpha answer"))
+          assert(contains("reply from main") and not contains("abandoned answer"))
+        """)
+
     def test_tree_and_fork_show_only_the_active_branch(self):
         self.choose_alpha()
         self.run_editor("""

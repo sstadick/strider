@@ -29,6 +29,8 @@ local function plugin_root()
 end
 
 local defaults = {
+	backend = "pi",
+	codex_cmd = { "codex" },
 	chat_theme = false,
 	auto_jump = true,
 	rex_status = true,
@@ -157,6 +159,15 @@ function M.setup(opts)
 	end
 	if type(next_config.pi_cmd) == "string" then
 		next_config.pi_cmd = { next_config.pi_cmd }
+	end
+	if opts and opts.codex_cmd then
+		next_config.codex_cmd = type(opts.codex_cmd) == "string" and { opts.codex_cmd } or opts.codex_cmd
+	end
+	assert(require("strider.backends").supports(next_config.backend), "Unknown Strider backend: " .. tostring(next_config.backend))
+	if next_config.backend ~= M.config.backend then
+		for _, session in pairs(M.sessions) do
+			assert(not session.job_id, "Use :StriderBackend to change the backend while Strider is running")
+		end
 	end
 	M.config = next_config
 	if opts and opts.rex_status == false and package.loaded["strider.rex"] then require("strider.rex").clear() end
